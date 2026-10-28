@@ -39,6 +39,12 @@ pub struct Task<T = ordered_toml::Value> {
     #[serde(default)]
     pub default_ram: Option<String>,
 
+    /// Whether the task's call graph has cycles -- a C program's, say --
+    /// so that no depth of its stack can be worked out from it. Such a
+    /// task's `stacksize` is taken on trust.
+    #[serde(default)]
+    pub recursive: bool,
+
     // Order matters here:
     // TOML serialization doesn't allow us to put a value type after any Table
     // type, so we put all of our `IndexMap` (and `config`, which often contains

@@ -1456,6 +1456,16 @@ fn task_can_overflow(
     task_name: &str,
     verbose: bool,
 ) -> Result<bool> {
+    if toml.tasks[task_name].recursive {
+        println!(
+            "note: {task_name} is recursive; trusting its stack size of {} \
+             bytes",
+            toml.tasks[task_name]
+                .stacksize
+                .unwrap_or_else(|| toml.stacksize.unwrap())
+        );
+        return Ok(false);
+    }
     let f = Path::new("target")
         .join(&toml.name)
         .join("dist")
