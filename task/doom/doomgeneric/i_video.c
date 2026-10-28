@@ -324,6 +324,14 @@ void I_FinishUpdate (void)
     int x_offset, y_offset, x_offset_end;
     unsigned char *line_in, *line_out;
 
+#ifdef DOOMGENERIC_DIRECT
+    // The platform shows Doom's own screen as it is, palette indices at
+    // Doom's size: nothing to convert, nor to copy it into.
+    DG_ScreenBuffer = I_VideoBuffer;
+    DG_DrawFrame();
+    return;
+#endif
+
     /* Offsets in case FB is bigger than DOOM */
     /* 600 = s_Fb heigt, 200 screenheight */
     /* 600 = s_Fb heigt, 200 screenheight */

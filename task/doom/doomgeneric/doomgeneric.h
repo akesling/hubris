@@ -13,6 +13,9 @@
 #endif  // DOOMGENERIC_RESY
 
 
+// DOOMGENERIC_DIRECT: the platform shows I_VideoBuffer itself, which
+// DG_ScreenBuffer points to in DG_DrawFrame; with CMAP256 at 320x200.
+
 #ifdef CMAP256
 
 typedef uint8_t pixel_t;
@@ -41,6 +44,14 @@ void DG_SleepMs(uint32_t ms);
 uint32_t DG_GetTicksMs();
 int DG_GetKey(int* pressed, unsigned char* key);
 void DG_SetWindowTitle(const char * title);
+
+#ifdef DOOMGENERIC_ZONE
+// The zone's memory, and its size in bytes, for a platform without a heap
+// to take it from: the first of it, and then each more there is, its nth,
+// at a higher address than the last, until NULL.
+unsigned char *DG_ZoneBase(int *size);
+unsigned char *DG_ZoneMore(int n, int *size);
+#endif
 
 #ifdef __cplusplus
 }

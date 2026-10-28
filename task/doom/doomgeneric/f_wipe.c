@@ -137,6 +137,7 @@ wipe_initMelt
 {
     int i, r;
     
+#ifndef DOOMGENERIC_SMALL_WIPE
     // copy start screen to main screen
     memcpy(wipe_scr, wipe_scr_start, width*height);
     
@@ -144,6 +145,7 @@ wipe_initMelt
     // to have stuff in column-major format
     wipe_shittyColMajorXform((short*)wipe_scr_start, width/2, height);
     wipe_shittyColMajorXform((short*)wipe_scr_end, width/2, height);
+#endif
     
     // setup initial column positions
     // (y<0 => not ready to scroll yet)
@@ -189,6 +191,24 @@ wipe_doMelt
 	    {
 		dy = (y[i] < 16) ? y[i]+1 : 8;
 		if (y[i]+dy >= height) dy = height - y[i];
+#ifdef DOOMGENERIC_SMALL_WIPE
+		// The start screen is the screen, below the end screen's
+		// part of the column: it moves down by dy, from the bottom
+		// up, and the end screen shows in the rows it left.
+		d = &((short *)wipe_scr)[i];
+		s = &((short *)wipe_scr_end)[i];
+		for (j=height-1;j>=y[i]+dy;j--)
+		{
+		    d[j*width] = d[(j-dy)*width];
+		}
+		for (j=y[i];j<y[i]+dy;j++)
+		{
+		    d[j*width] = s[j*width];
+		}
+		y[i] += dy;
+		done = false;
+		continue;
+#endif
 		s = &((short *)wipe_scr_end)[i*height+y[i]];
 		d = &((short *)wipe_scr)[y[i]*width+i];
 		idx = 0;
@@ -222,7 +242,9 @@ wipe_exitMelt
   int	ticks )
 {
     Z_Free(y);
+#ifndef DOOMGENERIC_SMALL_WIPE
     Z_Free(wipe_scr_start);
+#endif
     Z_Free(wipe_scr_end);
     return 0;
 }
@@ -246,6 +268,27 @@ wipe_EndScreen
   int	width,
   int	height )
 {
+#ifdef DOOMGENERIC_SMALL_WIPE
+    // The screen, now the end, and the start saved swap places: the
+    // screen is the start again, and the start's buffer the end's. So the
+    // wipe takes one screen's worth of zone, not three, as the melt below
+    // works on the screen in place.
+    {
+        byte *screen = I_VideoBuffer;
+        int i;
+
+        for (i = 0; i < SCREENWIDTH * SCREENHEIGHT; ++i)
+        {
+            byte end = screen[i];
+
+            screen[i] = wipe_scr_start[i];
+            wipe_scr_start[i] = end;
+        }
+        wipe_scr_end = wipe_scr_start;
+        wipe_scr_start = NULL;
+        return 0;
+    }
+#endif
     wipe_scr_end = Z_Malloc(SCREENWIDTH * SCREENHEIGHT, PU_STATIC, NULL);
     I_ReadScreen(wipe_scr_end);
     V_DrawBlock(x, y, width, height, wipe_scr_start); // restore start scr.

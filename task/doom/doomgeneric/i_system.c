@@ -51,6 +51,10 @@
 #include "w_wad.h"
 #include "z_zone.h"
 
+#ifdef DOOMGENERIC_ZONE
+#include "doomgeneric.h"
+#endif
+
 #ifdef __MACOSX__
 #include <CoreFoundation/CFUserNotification.h>
 #endif
@@ -135,6 +139,15 @@ byte *I_ZoneBase (int *size)
     byte *zonemem;
     int min_ram, default_ram;
     int p;
+
+#ifdef DOOMGENERIC_ZONE
+    // The platform has the zone's memory where it wants it, and of the
+    // size it has to give.
+
+    zonemem = DG_ZoneBase(size);
+    printf("zone memory: %p, %x allocated for zone\n", zonemem, *size);
+    return zonemem;
+#endif
 
     //!
     // @arg <mb>
@@ -264,7 +277,7 @@ void I_Quit (void)
 #endif
 }
 
-#if !defined(_WIN32) && !defined(__MACOSX__) && !defined(__DJGPP__)
+#if !defined(_WIN32) && !defined(__MACOSX__) && !defined(__DJGPP__) && !defined(DOOMGENERIC_NOGUI)
 #define ZENITY_BINARY "/usr/bin/zenity"
 
 // returns non-zero if zenity is available
@@ -454,7 +467,7 @@ void I_Error (char *error, ...)
         exit(-1);
     }
 
-#else
+#elif !defined(DOOMGENERIC_NOGUI)
     {
         ZenityErrorBox(msgbuf);
     }

@@ -412,10 +412,25 @@ void doomgeneric_Tick()
     S_UpdateSounds (players[consoleplayer].mo);// move positional sounds
 
     // Update display, next frame, with current state.
+#ifdef DOOMGENERIC_DRAW_ON_TIC
+    // Only when there is a new state to show: TryRunTics returns without
+    // running one when it has waited a tic for one in vain, and a frame
+    // drawn then is the last one again, which a slow machine can spare.
+    {
+        static int drawn = -1;
+
+        if (screenvisible && gametic != drawn)
+        {
+            drawn = gametic;
+            D_Display ();
+        }
+    }
+#else
     if (screenvisible)
     {
         D_Display ();
     }
+#endif
 }
 
 //

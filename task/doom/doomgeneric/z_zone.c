@@ -21,6 +21,10 @@
 #include "i_system.h"
 #include "doomtype.h"
 
+#ifdef DOOMGENERIC_ZONE
+#include "doomgeneric.h"
+#endif
+
 
 //
 // ZONE MEMORY ALLOCATION
@@ -117,6 +121,44 @@ void Z_Init (void)
     block->tag = PU_FREE;
     
     block->size = mainzone->size - sizeof(memzone_t);
+
+#ifdef DOOMGENERIC_ZONE
+    // More memory, apart from the first and at higher addresses, if the
+    // platform has it: each joined on after the gap up to it, which is
+    // one block that is never freed, so that the zone's blocks run on
+    // across the gap as if it were memory in use.
+    {
+        byte *more;
+        int moresize;
+        int n;
+
+        for (n = 1; (more = DG_ZoneMore(n, &moresize)) != NULL; ++n)
+        {
+            memblock_t *last = mainzone->blocklist.prev;
+            memblock_t *gap;
+            memblock_t *fresh = (memblock_t *) more;
+
+            last->size -= sizeof(memblock_t);
+            gap = (memblock_t *) ((byte *) last + last->size);
+            gap->size = more - (byte *) gap;
+            gap->user = (void *) mainzone;
+            gap->tag = PU_STATIC;
+            gap->id = ZONEID;
+
+            fresh->size = moresize;
+            fresh->user = NULL;
+            fresh->tag = PU_FREE;
+
+            last->next = gap;
+            gap->prev = last;
+            gap->next = fresh;
+            fresh->prev = gap;
+            fresh->next = &mainzone->blocklist;
+            mainzone->blocklist.prev = fresh;
+            mainzone->size += moresize;
+        }
+    }
+#endif
 }
 
 
