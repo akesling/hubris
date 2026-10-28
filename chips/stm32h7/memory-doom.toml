@@ -1,0 +1,55 @@
+# The H7's memories as a board playing Doom uses them (app/doom-stm32h753),
+# which needs nearly all of them for one task: the kernel and the small
+# tasks in DTCM, with some of the game's heap; the game in AXI SRAM, and
+# the rest of its heap in SRAM1 and 2 -- one region, so one MPU region; the
+# display's frame in SRAM4; and the WAD in a NOR flash on the QUADSPI,
+# memory-mapped.
+
+# Flash sections are mapped into flash bank 1 (of 2).
+[[flash]]
+address = 0x08000000
+size = 1048576
+read = true
+execute = true
+
+[[axi_sram]]
+address = 0x24000000
+size = 524288
+read = true
+write = true
+execute = false
+
+[[dtcm]]
+address = 0x20000000
+size = 131072
+read = true
+write = true
+execute = false
+
+# SRAM1 and SRAM2, which are contiguous: 256 KiB at a 256 KiB boundary.
+[[sram12]]
+address = 0x30000000
+size = 0x40000
+read = true
+write = true
+execute = false
+
+# The display's frame, which the LTDC reads (it cannot reach the TCMs).
+# Not marked `dma`, though the LTDC is a bus master: it only reads, so the
+# kernel can copy a frame lent to the display into it, which it will not do
+# into memory marked `dma`.
+[[sram4]]
+address = 0x38000000
+size = 0x10000
+read = true
+write = true
+execute = false
+
+# The QUADSPI's memory-mapped window onto a 16 MiB NOR flash, which holds
+# the WAD. Reads only: the QUADSPI in memory-mapped mode refuses writes.
+[[qspi_flash]]
+address = 0x90000000
+size = 0x1000000
+read = true
+write = false
+execute = false

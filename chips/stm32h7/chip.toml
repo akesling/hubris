@@ -110,6 +110,12 @@ address = 0x52005000
 size = 4096
 interrupts = { irq = 92 }
 
+# The LCD-TFT controller, which scans a frame out of memory.
+[ltdc]
+address = 0x50001000
+size = 4096
+interrupts = { irq = 88, error = 89 }
+
 [eth]
 address = 0x40028000
 size = 0x2000
