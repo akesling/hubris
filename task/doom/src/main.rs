@@ -8,18 +8,19 @@
 //! its platform is in `port/`; this is the board under both, which the
 //! platform reaches through the `hubris_` functions below:
 //!
-//! - The WAD is in a NOR flash on the QUADSPI, which the task puts in
-//!   memory-mapped mode, so the game reads its lumps where they are and
-//!   never copies one. The shareware WAD is 4 MiB, twice the H7's flash.
+//! - The WAD is in a NOR flash on the QUADSPI, which the kernel's startup
+//!   puts in memory-mapped mode (the app's `qspi-nor`), so the game reads
+//!   its lumps where they are and never copies one. The shareware WAD is
+//!   4 MiB, twice the H7's flash.
 //! - The screen is the display server's (`drv-stm32h7-ltdc`): each frame,
 //!   Doom's own 320x200 of palette indices, is lent to it to show, and the
 //!   palette sent when it changes.
 //! - The keyboard is on USART3, which a Nucleo wires to its ST-LINK's
 //!   virtual COM port: scan codes in, as port/doomgeneric_hubris.c reads
 //!   them. What the game prints goes out the same port.
-//! - The zone, Doom's heap, is what RAM is left, in three pieces: a part of
+//! - The zone, Doom's heap, is what RAM is left, in four pieces: half of
 //!   DTCM, what the task's own RAM in AXI SRAM has left after the game's
-//!   statics, and all of SRAM1 and 2.
+//!   statics, all of SRAM1 and 2, and SRAM3 just after them.
 
 #![no_std]
 #![no_main]
@@ -30,9 +31,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use drv_display_api::Display;
 use drv_stm32h7_usart::Usart;
-use drv_stm32xx_sys_api::{
-    Alternate, OutputType, Peripheral, Port, Pull, Speed, Sys,
-};
+use drv_stm32xx_sys_api::{Alternate, Peripheral, Port, Sys};
 use stm32h7::stm32h753 as device;
 use userlib::{hl, sys_get_timer, task_slot};
 
@@ -49,7 +48,7 @@ task_config::optional_task_config! {
 const WIDTH: usize = 320;
 const HEIGHT: usize = 200;
 
-/// The NOR's window, and its size: 16 MiB, a W25Q128.
+/// The NOR's window, and its size: 16 MiB, a W25Q128, mapped at boot.
 const NOR: usize = 0x9000_0000;
 const NOR_SIZE: usize = 16 << 20;
 
@@ -57,8 +56,9 @@ const NOR_SIZE: usize = 16 << 20;
 /// in `.uninit`, which startup does not zero, as the zone needs no zeroing;
 /// it is what the RAM has left, which the build says when it is too much.
 const ZONE_IN_DTCM: usize = 0x1_0000;
-const ZONE_IN_AXI: usize = 120 * 1024;
+const ZONE_IN_AXI: usize = 187 * 1024;
 const ZONE_IN_SRAM12: usize = 0x4_0000;
+const ZONE_IN_SRAM3: usize = 0x8000;
 #[unsafe(link_section = ".zone_dtcm")]
 static mut ZONE_DTCM: MaybeUninit<[u8; ZONE_IN_DTCM]> = MaybeUninit::uninit();
 #[unsafe(link_section = ".uninit")]
@@ -66,6 +66,8 @@ static mut ZONE_AXI: MaybeUninit<[u8; ZONE_IN_AXI]> = MaybeUninit::uninit();
 #[unsafe(link_section = ".zone_sram12")]
 static mut ZONE_SRAM12: MaybeUninit<[u8; ZONE_IN_SRAM12]> =
     MaybeUninit::uninit();
+#[unsafe(link_section = ".zone_sram3")]
+static mut ZONE_SRAM3: MaybeUninit<[u8; ZONE_IN_SRAM3]> = MaybeUninit::uninit();
 
 /// When the task started, in the kernel's ticks: the game's time is from
 /// here.
@@ -93,8 +95,6 @@ fn main() -> ! {
         false,
     );
     usart.disable_rx_interrupt();
-
-    map_nor(&sys);
 
     // The game's command line: the one WAD there is, and what the task's
     // configuration adds, each made a C string in TEXT.
@@ -128,50 +128,6 @@ fn main() -> ! {
 
 fn usart3() -> &'static device::usart1::RegisterBlock {
     unsafe { &*device::USART3::ptr() }
-}
-
-/// Puts the QUADSPI in memory-mapped mode over the NOR: reads of its
-/// window become Fast Read Quad Output commands (0x6B) -- instruction and
-/// 24-bit address on one line, eight dummy cycles, data on four -- issued
-/// by the controller itself.
-fn map_nor(sys: &Sys) {
-    sys.enable_clock(Peripheral::QuadSpi);
-    sys.leave_reset(Peripheral::QuadSpi);
-    // CLK on PB2 and NCS on PB6; IO0 to 3 on PD11, PD12, PE2 and PD13.
-    for (pins, af) in [
-        (Port::B.pin(2), Alternate::AF9),
-        (Port::B.pin(6), Alternate::AF10),
-        (Port::D.pin(11).and_pin(12).and_pin(13), Alternate::AF9),
-        (Port::E.pin(2), Alternate::AF9),
-    ] {
-        sys.gpio_configure_alternate(
-            pins,
-            OutputType::PushPull,
-            Speed::VeryHigh,
-            Pull::None,
-            af,
-        );
-    }
-    let qspi = unsafe { &*device::QUADSPI::ptr() };
-    // DCR: FSIZE, the flash is 2^(FSIZE + 1) bytes; CSHT, one cycle high
-    // between commands.
-    let fsize = NOR_SIZE.trailing_zeros() - 1;
-    qspi.dcr.write(|w| unsafe { w.bits(fsize << 16 | 1 << 8) });
-    // CR: the kernel clock (HCLK3, 200 MHz) halved; enabled.
-    qspi.cr.write(|w| unsafe { w.bits(1 << 24 | 1) });
-    // CCR: FMODE memory-mapped, DMODE four lines, DCYC 8, ADSIZE 24 bits,
-    // ADMODE and IMODE one line, the instruction.
-    qspi.ccr.write(|w| unsafe {
-        w.bits(
-            0b11 << 26
-                | 0b11 << 24
-                | 8 << 18
-                | 0b10 << 12
-                | 0b01 << 10
-                | 0b01 << 8
-                | 0x6B,
-        )
-    });
 }
 
 //
@@ -239,6 +195,7 @@ extern "C" fn hubris_zone(n: i32, size: *mut i32) -> *mut u8 {
         0 => ((&raw mut ZONE_DTCM).cast(), ZONE_IN_DTCM),
         1 => ((&raw mut ZONE_AXI).cast(), ZONE_IN_AXI),
         2 => ((&raw mut ZONE_SRAM12).cast(), ZONE_IN_SRAM12),
+        3 => ((&raw mut ZONE_SRAM3).cast(), ZONE_IN_SRAM3),
         _ => return core::ptr::null_mut(),
     };
     unsafe { *size = bytes as i32 };

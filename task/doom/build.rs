@@ -48,7 +48,12 @@ fn main() {
         "-mfpu=fpv5-d16",
         "-mfloat-abi=hard",
         "-O2",
-        "-g",
+        // Line tables and call frames, for Humility to unwind a stack
+        // through C, in DWARF 4, as the Rust's is. No more: Humility reads
+        // DWARF's types as Rust has them, and C's -- anonymous enums, say --
+        // it refuses.
+        "-gdwarf-4",
+        "-gline-tables-only",
         "-ffunction-sections",
         "-fdata-sections",
         "-fno-common",
@@ -69,6 +74,10 @@ fn main() {
         "-DDOOMGENERIC_DIRECT",
         "-DDOOMGENERIC_SMALL_WIPE",
         "-DDOOMGENERIC_DRAW_ON_TIC",
+        // The tics kept, for the network that is not here: BuildNewTic
+        // never makes more than 8 ahead, so 16 is room enough, and 18 KiB
+        // less than 128.
+        "-DBACKUPTICS=16",
         "-DHUBRIS_HEAP_SIZE=40960",
         // It is 1990s C, warnings and all.
         "-w",
