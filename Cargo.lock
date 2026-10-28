@@ -1387,6 +1387,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "drv-display-api"
+version = "0.1.0"
+dependencies = [
+ "counters",
+ "derive-idol-err",
+ "idol",
+ "idol-runtime",
+ "num-traits",
+ "userlib",
+ "zerocopy 0.8.27",
+ "zerocopy-derive 0.8.27",
+]
+
+[[package]]
 name = "drv-eeprom"
 version = "0.1.0"
 dependencies = [
@@ -2631,6 +2645,22 @@ dependencies = [
  "cortex-m",
  "drv-hash-api",
  "drv-stm32h7-hash",
+ "drv-stm32xx-sys-api",
+ "idol",
+ "idol-runtime",
+ "num-traits",
+ "stm32h7",
+ "userlib",
+ "zerocopy 0.8.27",
+ "zerocopy-derive 0.8.27",
+]
+
+[[package]]
+name = "drv-stm32h7-ltdc"
+version = "0.1.0"
+dependencies = [
+ "build-util",
+ "drv-display-api",
  "drv-stm32xx-sys-api",
  "idol",
  "idol-runtime",
@@ -6258,6 +6288,18 @@ dependencies = [
  "userlib",
  "zerocopy 0.8.27",
  "zerocopy-derive 0.8.27",
+]
+
+[[package]]
+name = "task-doom"
+version = "0.1.0"
+dependencies = [
+ "drv-display-api",
+ "drv-stm32h7-usart",
+ "drv-stm32xx-sys-api",
+ "stm32h7",
+ "task-config",
+ "userlib",
 ]
 
 [[package]]
