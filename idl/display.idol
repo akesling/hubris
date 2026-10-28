@@ -1,0 +1,28 @@
+// A display of palette indices: a frame of them, shown through a palette.
+
+Interface(
+    name: "Display",
+    ops: {
+        "show": (
+            doc: "Shows a frame, a byte a pixel indexing the palette, row by row, until the next is shown.",
+            leases: {
+                "frame": (type: "[u8]", read: true, max_len: Some(65536)),
+            },
+            reply: Result(
+                ok: "()",
+                err: CLike("DisplayError"),
+            ),
+        ),
+        "set_palette": (
+            doc: "Sets the palette: 256 colours, each three bytes, red, green and blue.",
+            leases: {
+                "colours": (type: "[u8]", read: true, max_len: Some(768)),
+            },
+            reply: Result(
+                ok: "()",
+                err: CLike("DisplayError"),
+            ),
+            idempotent: true,
+        ),
+    },
+)
