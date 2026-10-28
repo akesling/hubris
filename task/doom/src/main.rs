@@ -84,7 +84,7 @@ fn main() -> ! {
     STARTED.store(sys_get_timer().now as u32, Ordering::Relaxed);
 
     // The virtual COM port, PD8 and PD9, at 115200 baud from PCLK1's 100
-    // MHz. Polled: the game asks for keys once a tic.
+    // MHz. Polled: the game asks for keys and the mouse once a tic.
     let usart = Usart::turn_on(
         &sys,
         usart3(),
@@ -95,6 +95,14 @@ fn main() -> ! {
         false,
     );
     usart.disable_rx_interrupt();
+    // With its FIFO, which holds eight bytes where RDR holds one: a tic is
+    // 28 ms, and a mouse packet three bytes 87 us apart, so polled once a
+    // tic, a lone RDR would lose all but the first byte of every burst.
+    // FIFOEN can be set only with the USART off (RM0433, 48.7.1).
+    let cr1 = &usart3().cr1;
+    cr1.modify(|_, w| w.ue().clear_bit());
+    cr1.modify(|_, w| w.fifoen().set_bit());
+    cr1.modify(|_, w| w.ue().set_bit());
 
     // The game's command line: the one WAD there is, and what the task's
     // configuration adds, each made a C string in TEXT.
@@ -147,8 +155,8 @@ extern "C" fn hubris_sleep_ms(ms: u32) {
 #[unsafe(no_mangle)]
 extern "C" fn hubris_scancode() -> i32 {
     let usart = usart3();
-    // A byte lost to an overrun loses its key, nothing more: each byte is
-    // a whole event.
+    // A byte lost to an overrun loses its key, or garbles a mouse packet:
+    // nothing that lasts past it.
     if usart.isr.read().ore().bit() {
         usart.icr.write(|w| w.orecf().set_bit());
     }

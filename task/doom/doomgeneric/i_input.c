@@ -323,6 +323,20 @@ void I_GetEvent(void)
         }
     }
 
+#ifdef DOOMGENERIC_MOUSE
+    {
+        int buttons, dx, dy;
+
+        while (DG_GetMouse(&buttons, &dx, &dy))
+        {
+            event.type = ev_mouse;
+            event.data1 = buttons;
+            event.data2 = dx;
+            event.data3 = dy;
+            D_PostEvent(&event);
+        }
+    }
+#endif
 
                 /*
             case SDL_MOUSEMOTION:

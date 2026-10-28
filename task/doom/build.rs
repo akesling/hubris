@@ -74,6 +74,7 @@ fn main() {
         "-DDOOMGENERIC_DIRECT",
         "-DDOOMGENERIC_SMALL_WIPE",
         "-DDOOMGENERIC_DRAW_ON_TIC",
+        "-DDOOMGENERIC_MOUSE",
         // The tics kept, for the network that is not here: BuildNewTic
         // never makes more than 8 ahead, so 16 is room enough, and 18 KiB
         // less than 128.

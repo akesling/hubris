@@ -27,8 +27,8 @@
 // Milliseconds since the task started, as the kernel's timer has them.
 extern uint32_t hubris_now_ms(void);
 extern void hubris_sleep_ms(uint32_t ms);
-// The next byte from the keyboard -- a scancode, as below -- or -1 when
-// there is none waiting.
+// The next byte from the keyboard -- a scancode, or a byte of a mouse
+// packet, as below -- or -1 when there is none waiting.
 extern int hubris_scancode(void);
 // A whole frame drawn, of DOOMGENERIC_RESX by DOOMGENERIC_RESY palette
 // indices: shown from now on, until the next.
@@ -145,15 +145,58 @@ static unsigned char Extended(unsigned char code)
     }
 }
 
-int DG_GetKey(int *pressed, unsigned char *key)
+//
+// The mouse shares the line. Its packets are three bytes: 0xf0 with the
+// buttons held in the low three bits (left, right, middle: fire, strafe,
+// forward, as Doom has them), then how far it moved across and up since
+// the last, each a signed byte. Scan code set 1 never sends 0xf0 to 0xf7,
+// so a packet is told from a key by its first byte, and the two after it
+// are never read as keys.
+//
+
+#define MOUSE 0xf0
+
+// What the line has said and the game has not yet asked for: keys, and
+// mouse packets, each in its order.
+static struct { unsigned char pressed, key; } keys[16];
+static int keys_in, keys_out;
+static struct { int buttons, dx, dy; } moves[8];
+static int moves_in, moves_out;
+
+static void Poll(void)
 {
     static int extended;
+    // A mouse packet's bytes so far: how many, and what they were.
+    static int packet;
+    static unsigned char bytes[3];
     int byte;
 
     while ((byte = hubris_scancode()) >= 0)
     {
         unsigned char code = byte & 0x7f;
         unsigned char doomkey;
+
+        if (packet == 0 && (byte & 0xf8) == MOUSE)
+        {
+            bytes[packet++] = byte;
+            continue;
+        }
+        if (packet > 0)
+        {
+            bytes[packet++] = byte;
+            if (packet == 3)
+            {
+                packet = 0;
+                if ((moves_in + 1) % 8 != moves_out)
+                {
+                    moves[moves_in].buttons = bytes[0] & 7;
+                    moves[moves_in].dx = (signed char) bytes[1];
+                    moves[moves_in].dy = (signed char) bytes[2];
+                    moves_in = (moves_in + 1) % 8;
+                }
+            }
+            continue;
+        }
 
         if (byte == 0xe0)
         {
@@ -171,15 +214,65 @@ int DG_GetKey(int *pressed, unsigned char *key)
         }
         extended = 0;
 
-        if (doomkey != 0)
+        if (doomkey != 0 && (keys_in + 1) % 16 != keys_out)
         {
-            *pressed = (byte & 0x80) == 0;
-            *key = doomkey;
-            return 1;
+            keys[keys_in].pressed = (byte & 0x80) == 0;
+            keys[keys_in].key = doomkey;
+            keys_in = (keys_in + 1) % 16;
         }
     }
+}
 
-    return 0;
+int DG_GetKey(int *pressed, unsigned char *key)
+{
+    Poll();
+    if (keys_out == keys_in)
+    {
+        return 0;
+    }
+    *pressed = keys[keys_out].pressed;
+    *key = keys[keys_out].key;
+    keys_out = (keys_out + 1) % 16;
+    return 1;
+}
+
+// A page's pointer moves in CSS pixels, and a full turn in Doom is 8192 of
+// its mouse's counts: across is made eight counts a pixel, a turn every
+// 1024 pixels, and up two, a walk's pace for an ordinary push.
+//
+// Doom takes a mouse event's movement as the tic's, not adding it to what
+// came before (G_Responder), so the packets the tic brought are one event:
+// all of them with the same buttons held as the first, their movement
+// summed; and when the buttons change, the movement so far carried on to
+// the event that says so, posted after this one in the same tic.
+int DG_GetMouse(int *buttons, int *dx, int *dy)
+{
+    int x, y;
+
+    Poll();
+    if (moves_out == moves_in)
+    {
+        return 0;
+    }
+    *buttons = moves[moves_out].buttons;
+    x = moves[moves_out].dx;
+    y = moves[moves_out].dy;
+    moves_out = (moves_out + 1) % 8;
+    while (moves_out != moves_in && moves[moves_out].buttons == *buttons)
+    {
+        x += moves[moves_out].dx;
+        y += moves[moves_out].dy;
+        moves_out = (moves_out + 1) % 8;
+    }
+    if (moves_out != moves_in)
+    {
+        moves[moves_out].dx += x;
+        moves[moves_out].dy += y;
+        x = y = 0;
+    }
+    *dx = 8 * x;
+    *dy = 2 * y;
+    return 1;
 }
 
 //

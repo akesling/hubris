@@ -43,6 +43,12 @@ void DG_DrawFrame();
 void DG_SleepMs(uint32_t ms);
 uint32_t DG_GetTicksMs();
 int DG_GetKey(int* pressed, unsigned char* key);
+#ifdef DOOMGENERIC_MOUSE
+// The next mouse report, if there is one: the buttons held (bit 0 fire,
+// 1 strafe, 2 forward) and how far it moved, across and up, in Doom's
+// mouse counts.
+int DG_GetMouse(int* buttons, int* dx, int* dy);
+#endif
 void DG_SetWindowTitle(const char * title);
 
 #ifdef DOOMGENERIC_ZONE
