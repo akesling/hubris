@@ -76,6 +76,9 @@ fn main() -> ! {
 
     system_init(CLOCKS);
 
+    #[cfg(feature = "qspi-nor")]
+    map_nor();
+
     // Turn on profiling. We're sneaking around behind the GPIO driver's back
     // for this, but, it's a debug feature.
     //
@@ -250,3 +253,63 @@ static PROFILING: kern::profiling::EventsTable = kern::profiling::EventsTable {
     timer_isr_exit,
     context_switch,
 };
+
+/// Puts the QUADSPI in memory-mapped mode over a 16 MiB NOR flash (a
+/// W25Q128), so that it reads as memory at 0x9000_0000 from here on, for a
+/// task to map as an extern region: reads of the window become Fast Read
+/// Quad Output commands (0x6B) -- instruction and 24-bit address on one
+/// line, eight dummy cycles, data on four -- issued by the controller.
+///
+/// The flash is on port F and G: CLK PF10, NCS PG6, IO0 to IO3 PF8, PF9,
+/// PF7 and PF6, clear of the pins the profiling above uses.
+#[cfg(feature = "qspi-nor")]
+fn map_nor() {
+    let rcc = unsafe { &*device::RCC::ptr() };
+    rcc.ahb4enr
+        .modify(|_, w| w.gpiofen().set_bit().gpiogen().set_bit());
+    rcc.ahb3enr.modify(|_, w| w.qspien().set_bit());
+    cortex_m::asm::dmb();
+
+    // Alternate function, very high speed, for each pin: AF9 but for NCS
+    // and IO0 and IO1, which are AF10 on these pins.
+    let gpiof = device::GPIOF::ptr() as *mut u32;
+    for (pin, af) in [(6, 9), (7, 9), (8, 10), (9, 10), (10, 9)] {
+        alternate(gpiof, pin, af);
+    }
+    alternate(device::GPIOG::ptr() as *mut u32, 6, 10);
+
+    let qspi = unsafe { &*device::QUADSPI::ptr() };
+    // DCR: FSIZE, the flash is 2^(FSIZE + 1) bytes; CSHT, one cycle high
+    // between commands.
+    qspi.dcr.write(|w| unsafe { w.bits(23 << 16 | 1 << 8) });
+    // CR: the kernel clock (HCLK3, 200 MHz) halved; enabled.
+    qspi.cr.write(|w| unsafe { w.bits(1 << 24 | 1) });
+    // CCR: FMODE memory-mapped, DMODE four lines, DCYC 8, ADSIZE 24 bits,
+    // ADMODE and IMODE one line, the instruction.
+    qspi.ccr.write(|w| unsafe {
+        w.bits(
+            0b11 << 26
+                | 0b11 << 24
+                | 8 << 18
+                | 0b10 << 12
+                | 0b01 << 10
+                | 0b01 << 8
+                | 0x6B,
+        )
+    });
+}
+
+/// One pin of the GPIO port at `port` in alternate function `af`, at very
+/// high speed: MODER, OSPEEDR, and AFRL or AFRH, by their offsets.
+#[cfg(feature = "qspi-nor")]
+fn alternate(port: *mut u32, pin: u32, af: u32) {
+    let field = |offset: usize, shift: u32, width: u32, value: u32| unsafe {
+        let register = port.add(offset / 4);
+        let mask = ((1 << width) - 1) << shift;
+        register
+            .write_volatile(register.read_volatile() & !mask | value << shift);
+    };
+    field(0x00, 2 * pin, 2, 0b10);
+    field(0x08, 2 * pin, 2, 0b11);
+    field(if pin < 8 { 0x20 } else { 0x24 }, 4 * (pin % 8), 4, af);
+}

@@ -1,9 +1,9 @@
 # The H7's memories as a board playing Doom uses them (app/doom-stm32h753),
 # which needs nearly all of them for one task: the kernel and the small
 # tasks in DTCM, with some of the game's heap; the game in AXI SRAM, and
-# the rest of its heap in SRAM1 and 2 -- one region, so one MPU region; the
-# display's frame in SRAM4; and the WAD in a NOR flash on the QUADSPI,
-# memory-mapped.
+# the rest of its heap in SRAM1 and 2 -- one region, so one MPU region --
+# and SRAM3; the display's frame in SRAM4; and the WAD in a NOR flash on the
+# QUADSPI, memory-mapped.
 
 # Flash sections are mapped into flash bank 1 (of 2).
 [[flash]]
@@ -30,6 +30,14 @@ execute = false
 [[sram12]]
 address = 0x30000000
 size = 0x40000
+read = true
+write = true
+execute = false
+
+# SRAM3, after them.
+[[sram3]]
+address = 0x30040000
+size = 0x8000
 read = true
 write = true
 execute = false

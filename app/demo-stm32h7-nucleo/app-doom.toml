@@ -1,10 +1,10 @@
 # Doom, on a Nucleo-H753ZI with a display on its LTDC and a 16 MiB NOR on
-# its QUADSPI holding the WAD; the keyboard is the ST-LINK's virtual COM
-# port. See task/doom.
+# its QUADSPI holding the WAD, which the kernel maps at boot (`qspi-nor`);
+# the keyboard is the ST-LINK's virtual COM port. See task/doom.
 #
 # The game takes nearly all of the H7's RAM: AXI SRAM to itself, SRAM1 and
-# 2, and half of DTCM (memory-doom.toml), where the kernel and the few other
-# tasks live. The display's frame is in SRAM4.
+# 2 and 3, and half of DTCM (memory-doom.toml), where the kernel and the few
+# other tasks live. The display's frame is in SRAM4.
 name = "doom-stm32h753-nucleo"
 target = "thumbv7em-none-eabihf"
 board = "nucleo-h753zi"
@@ -16,7 +16,7 @@ stacksize = 896
 [kernel]
 name = "demo-stm32h7-nucleo"
 requires = {flash = 24736, ram = 5632}
-features = ["h753"]
+features = ["h753", "qspi-nor"]
 
 [tasks.jefe]
 name = "task-jefe"
@@ -72,15 +72,15 @@ name = "task-doom"
 features = ["h753"]
 priority = 4
 default-ram = "axi_sram"
-max-sizes = {flash = 524288, ram = 524288, dtcm = 65536, sram12 = 262144}
+max-sizes = {flash = 524288, ram = 524288, dtcm = 65536, sram12 = 262144, sram3 = 32768}
 stacksize = 16384
 # Doom is recursive: its BSP walk, and sound finding its way through sectors.
 recursive = true
 start = true
 task-slots = ["sys", "display"]
-uses = ["usart3", "quadspi"]
+uses = ["usart3"]
 extern-regions = ["qspi_flash"]
-sections = {zone_dtcm = "dtcm", zone_sram12 = "sram12"}
+sections = {zone_dtcm = "dtcm", zone_sram12 = "sram12", zone_sram3 = "sram3"}
 
 [tasks.idle]
 name = "task-idle"

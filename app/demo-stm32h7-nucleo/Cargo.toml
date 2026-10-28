@@ -8,6 +8,9 @@ version = "0.1.0"
 h743 = ["stm32h7/stm32h743", "drv-stm32h7-startup/h743"]
 h753 = ["stm32h7/stm32h753", "drv-stm32h7-startup/h753"]
 dump = ["kern/dump"]
+# A NOR flash on the QUADSPI, mapped at boot, as a board keeping data there
+# has it before anything runs: see `map_nor`.
+qspi-nor = []
 
 [dependencies]
 cfg-if = { workspace = true }
