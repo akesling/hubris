@@ -1528,22 +1528,32 @@ impl ServerImpl {
         addr: u32,
         buf: &mut [u8],
     ) -> Result<(), SpCtrlError> {
-        let start = addr;
-        let end = addr + buf.len() as u32;
-        self.start_read_transaction(start, ((end - start) as usize) / 4)
-            .map_err(SpCtrlError::from)?;
-
         let cnt = buf.len();
         if !cnt.is_multiple_of(4) {
             return Err(SpCtrlError::BadLen);
         }
 
+        let start = addr;
+        let end = addr + buf.len() as u32;
+        self.start_read_transaction(start, ((end - start) as usize) / 4)
+            .map_err(SpCtrlError::from)?;
+
         let mut i = 0usize;
         for _ in 0..cnt / 4 {
-            if let Some(w) = self.read_transaction_word()? {
-                for b in w.to_le_bytes() {
-                    buf[i] = b;
-                    i += 1;
+            match self.read_transaction_word() {
+                Ok(Some(w)) => {
+                    for b in w.to_le_bytes() {
+                        buf[i] = b;
+                        i += 1;
+                    }
+                }
+                Ok(None) => (),
+                Err(e) => {
+                    // Don't leave the transaction pending: single-address
+                    // accesses, which our caller uses to clean up, are
+                    // refused while there is one.
+                    self.transaction = None;
+                    return Err(e.into());
                 }
             }
         }
@@ -1553,6 +1563,9 @@ impl ServerImpl {
 
     fn do_setup_swd(&mut self) -> Result<(), SpCtrlError> {
         ringbuf_entry!(Trace::DoSetup);
+
+        // Any bulk data transfer that was left in progress is cancelled.
+        self.transaction = None;
 
         if self.swd_dongle_detected() {
             // Don't change state here; we'll catch it in the pin-change IRQ
@@ -1740,6 +1753,7 @@ impl ServerImpl {
             // If the write fails, then attempt to undo it
             ringbuf_entry!(Trace::DhcsrWriteError);
             self.disable_halting_debug();
+            self.sp_reset_leave();
             return Err(());
         }
 
@@ -1751,6 +1765,7 @@ impl ServerImpl {
             ringbuf_entry!(Trace::DemcrWriteError);
             self.disable_halting_debug();
             self.disable_vector_catch();
+            self.sp_reset_leave();
             return Err(());
         }
         self.sp_reset_leave();

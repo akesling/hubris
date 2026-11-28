@@ -19,7 +19,6 @@ extern-regions = [{ region = "dtcm", shared = true }]
 tasks = ["control_plane_agent", "packrat"]
 region = "flash"
 size = 256
-default = true
 
 [tasks.jefe]
 name = "task-jefe"

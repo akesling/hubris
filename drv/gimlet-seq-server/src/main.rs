@@ -69,6 +69,7 @@ enum I2cTxn {
     VCoreClearFaults,
     SocOn,
     SocOff,
+    V3P3SysA0VOut,
 }
 
 #[derive(Copy, Clone, PartialEq, Count)]
@@ -585,6 +586,19 @@ impl<S: SpiServer> NotificationHandler for ServerImpl<S> {
         }
 
         if !bits.has_timer_fired(notifications::TIMER_MASK) {
+            //
+            // If the Vcore VRM is still faulted, we need to retry clearing
+            // its faults from our timer.  In A0 and A0PlusHP the timer is
+            // always running; in any other state it may not be, so start
+            // it here.
+            //
+            if self.state != PowerState::A0
+                && self.state != PowerState::A0PlusHP
+                && self.vcore.is_faulted()
+            {
+                self.deadline =
+                    set_timer_relative(100, notifications::TIMER_MASK);
+            }
             return;
         }
 
@@ -1009,12 +1023,21 @@ impl<S: SpiServer> ServerImpl<S> {
                 //
                 hl::sleep_for(1);
 
+                //
+                // The FPGA is already taking the host down, so regardless
+                // of any failure from here on we must complete the
+                // transition to A2; any error is reported once we're there.
+                //
+                let mut result = Ok(Transition::Changed);
+
                 if vcore_soc_off().is_err() {
-                    return Err(SeqError::I2cFault);
+                    result = Err(SeqError::I2cFault);
                 }
 
-                if self.hf.set_mux(hf_api::HfMuxState::SP).is_err() {
-                    return Err(SeqError::MuxToSPFailed);
+                if self.hf.set_mux(hf_api::HfMuxState::SP).is_err()
+                    && result.is_ok()
+                {
+                    result = Err(SeqError::MuxToSPFailed);
                 }
 
                 self.update_state_internal(PowerState::A2, sys_get_timer().now);
@@ -1030,7 +1053,7 @@ impl<S: SpiServer> ServerImpl<S> {
                     ringbuf_entry_v3p3_sys_a0_vout();
                 }
 
-                Ok(Transition::Changed)
+                result
             }
             //
             // A0PlusHP is a substate of A0; if we are in A0PlusHP and we are
@@ -1593,9 +1616,14 @@ cfg_if::cfg_if! {
             let rail = opt_rail.unwrap_or(0);
             let mut vddcr_soc = Raa229618::new(&device, rail);
 
-            retry_i2c_txn(I2cTxn::VCoreOff, || vdd_vcore.turn_off())?;
-            retry_i2c_txn(I2cTxn::SocOff, || vddcr_soc.turn_off())?;
-            Ok(())
+            //
+            // These rails are on different controllers:  always attempt to
+            // turn both off, even if we fail to turn off the first.
+            //
+            let vcore =
+                retry_i2c_txn(I2cTxn::VCoreOff, || vdd_vcore.turn_off());
+            let soc = retry_i2c_txn(I2cTxn::SocOff, || vddcr_soc.turn_off());
+            vcore.and(soc)
         }
 
         fn vcore_soc_on() -> Result<(), i2c::ResponseCode> {
@@ -1634,9 +1662,17 @@ cfg_if::cfg_if! {
             let (device, _rail) = i2c_config::pmbus::v3p3_sys_a0(i2c);
             let v3p3_sys_a0 = Tps546B24A::new(&device);
 
-            ringbuf_entry!(
-                Trace::V3P3SysA0VOut(v3p3_sys_a0.read_vout().unwrap_lite())
-            );
+            //
+            // This reading is purely diagnostic:  if it fails, record that
+            // and carry on.
+            //
+            match v3p3_sys_a0.read_vout() {
+                Ok(vout) => ringbuf_entry!(Trace::V3P3SysA0VOut(vout)),
+                Err(e) => ringbuf_entry!(Trace::I2cError {
+                    txn: I2cTxn::V3P3SysA0VOut,
+                    code: e.into(),
+                }),
+            }
         }
     } else {
         compile_error!("unsupported target board");

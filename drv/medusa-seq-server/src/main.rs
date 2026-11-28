@@ -136,6 +136,12 @@ impl ServerImpl {
             }
         }
 
+        // Without a front IO board there is nothing to reset, and preinit
+        // would leave the V12_QSFP_OUT rail enabled.
+        if self.front_io_board.is_none() {
+            return Err(MedusaError::NoFrontIOBoard);
+        }
+
         // Run preinit to check HSC status.
         self.front_io_board_preinit()?;
 

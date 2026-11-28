@@ -124,6 +124,8 @@ impl OxideIdentity {
     pub const PART_NUMBER_LEN: usize = 11;
     pub const SERIAL_LEN: usize = 11;
     const REV_DIGITS: usize = 3; // Number of digits to encode the revision part.
+    /// Largest revision that fits in `REV_DIGITS` digits.
+    const MAX_REVISION: u32 = 10u32.pow(Self::REV_DIGITS as u32) - 1;
     const OXV2: &'static [u8] = b"0XV2:";
 
     /// Maximum length in bytes of a barcode string.
@@ -248,6 +250,8 @@ impl OxideIdentity {
         out.revision = core::str::from_utf8(revision)
             .ok()
             .and_then(|rev| rev.parse().ok())
+            // Larger revisions cannot be encoded by `encode_oxv2`.
+            .filter(|&rev| rev <= Self::MAX_REVISION)
             .ok_or(ParseError::BadRevision)?;
 
         if serial.len() > out.serial.len() {
@@ -441,6 +445,35 @@ mod tests {
                 serial: *b"TST01234567",
             },
         );
+    }
+
+    #[test]
+    fn parse_oxv2_max_revision() {
+        check_parse_oxide(
+            b"0XV2:123-0000456:999:TST01234567",
+            OxideIdentity {
+                part_number: *b"123-0000456",
+                revision: 999,
+                serial: *b"TST01234567",
+            },
+        );
+        check_reencode_oxv2(b"0XV2:123-0000456:999:TST01234567");
+    }
+
+    #[test]
+    fn parse_revision_too_large() {
+        for input in [
+            &b"0XV2:123-0000456:1000:TST01234567"[..],
+            b"0XV1:1230000456:1000:TST01234567",
+            b"0XV2:123-0000456:4294967295:TST01234567",
+        ] {
+            assert_eq!(
+                OxideIdentity::parse(input),
+                Err(ParseError::BadRevision),
+                "parsing string: {}",
+                String::from_utf8_lossy(input),
+            );
+        }
     }
 
     #[track_caller]

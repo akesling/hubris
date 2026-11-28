@@ -559,7 +559,7 @@ impl<B: Bsp, E: Ereports> ServerImpl<B, E> {
         };
 
         // Attempt to copy the requested range into the destination
-        let relevant = &host_info.panic_payload[offset..];
+        let relevant = &host_info.panic_payload[offset..length];
         let max_to_copy = data.len().min(relevant.len());
         data.write_range(0..max_to_copy, &relevant[..max_to_copy])
             .map_err(|_| idol_runtime::ClientError::WentAway.fail())?;
@@ -617,7 +617,7 @@ impl<B: Bsp, E: Ereports> ServerImpl<B, E> {
         };
 
         // Attempt to copy the requested range into the destination
-        let relevant = &host_info.bootfail_payload[offset..];
+        let relevant = &host_info.bootfail_payload[offset..length];
         let max_to_copy = data.len().min(relevant.len());
         data.write_range(0..max_to_copy, &relevant[..max_to_copy])
             .map_err(|_| idol_runtime::ClientError::WentAway.fail())?;

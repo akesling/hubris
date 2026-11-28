@@ -590,20 +590,20 @@ fn compare_sizes(
                     }
                 }
             }
-            // we have added something new
+            // we have removed this entirely
             (Entry::Vacant(_), Entry::Occupied(saved_entry)) => {
                 println!(
-                    "This task was added since we last saved size information."
+                    "This task was removed since we last saved size information."
                 );
                 let saved = saved_entry.get();
                 for (key, value) in saved {
                     println!("\t{key}: {value}");
                 }
             }
-            // we have removed this entirely
+            // we have added something new
             (Entry::Occupied(current_entry), Entry::Vacant(_)) => {
                 println!(
-                    "This task was removed since we last saved size information."
+                    "This task was added since we last saved size information."
                 );
                 let current = current_entry.get();
                 for (key, value) in current {

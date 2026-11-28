@@ -717,6 +717,7 @@ impl I2cController<'_> {
             }
 
             let mut pos = 0;
+            let mut discard = false;
 
             loop {
                 if let ReadLength::Fixed(rlen) = rlen
@@ -751,17 +752,29 @@ impl I2cController<'_> {
                 let byte: u8 = i2c.rxdr.read().rxdata().bits();
 
                 if rlen == ReadLength::Variable {
+                    //
+                    // A device can legitimately return a block of zero
+                    // length -- but we cannot simply end the transfer here:
+                    // we have already ACK'd the count byte, and the reload
+                    // condition that is stretching SCL is only cleared by
+                    // writing a non-zero value to NBYTES.  We instead read
+                    // (and NACK) a single additional byte to complete the
+                    // transfer, and discard it.
+                    //
+                    discard = byte == 0;
+                    let nbytes = if discard { 1 } else { byte };
+
                     #[rustfmt::skip]
                     i2c.cr2.modify(|_, w| { w
-                        .nbytes().bits(byte)
+                        .nbytes().bits(nbytes)
                         .reload().clear_bit()
                     });
 
-                    rlen = ReadLength::Fixed(byte.into());
+                    rlen = ReadLength::Fixed(nbytes.into());
                     continue;
                 }
 
-                if !overrun && putbyte(pos, byte).is_none() {
+                if !discard && !overrun && putbyte(pos, byte).is_none() {
                     //
                     // If we're unable to accept what we just read, we need to
                     // keep reading to complete the transfer -- but we will

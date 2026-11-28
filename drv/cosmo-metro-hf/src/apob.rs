@@ -1010,7 +1010,25 @@ impl ApobState {
             let mut entry = apob::ApobEntry::new_zeroed();
             let addr = write_slot.flash_addr(pos).unwrap_lite();
             drv.flash_read_slice(addr, entry.as_mut_bytes());
-            pos += entry.size;
+            // The entry sizes come straight from the host; make sure that
+            // each one moves us forward (without overflowing), so that a
+            // malformed APOB fails validation instead of hanging or panicking
+            // this task.
+            let next = if entry.size as usize
+                >= core::mem::size_of::<apob::ApobEntry>()
+            {
+                pos.checked_add(entry.size)
+            } else {
+                None
+            };
+            let Some(next) = next else {
+                ringbuf_entry!(Trace::BadApobWalk {
+                    expected: expected_length,
+                    actual: pos,
+                });
+                return Err(ApobCommitError::ValidationFailed);
+            };
+            pos = next;
         }
         if pos != expected_length {
             ringbuf_entry!(Trace::BadApobWalk {

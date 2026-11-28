@@ -171,6 +171,14 @@ struct TaskFaultHistory {
     /// This is used as the timestamp of the fault report for those unreported
     /// faults when space becomes available.
     last_unrecorded_fault_time: Option<u64>,
+    /// The fault count returned by [`Jefe::read_fault_counts`] at the time
+    /// `last_unrecorded_fault_time` was set.
+    ///
+    /// If `jefe`'s count still has this value when space becomes available,
+    /// the task has not faulted again since, and the held timestamp is the
+    /// time of its most recent fault. This is only meaningful when
+    /// `last_unrecorded_fault_time` is `Some`.
+    last_unrecorded_fault_count: usize,
 }
 
 /// Number of bytes of RAM dedicated to ereport storage. Each individual
@@ -613,7 +621,18 @@ impl EreportStore {
             let &mut TaskFaultHistory {
                 ref mut count,
                 ref mut last_unrecorded_fault_time,
+                ref mut last_unrecorded_fault_count,
             } = state;
+
+            // If we are holding a fault for this task and Jefe's count has not
+            // moved since we started holding it, the task has not faulted
+            // again, so the report should carry the time at which we first
+            // observed the fault. Otherwise, the most recent fault is one we
+            // are only seeing now.
+            let fault_time = match *last_unrecorded_fault_time {
+                Some(t) if new_count == *last_unrecorded_fault_count => t,
+                _ => now,
+            };
 
             // Check if the fault count has changed to determine whether there
             // are new faults. At the same time, check if we are "holding onto"
@@ -643,7 +662,7 @@ impl EreportStore {
                         let nfaults = usize::MAX
                             .saturating_sub(*count)
                             .saturating_add(new_count);
-                        (nfaults, now)
+                        (nfaults, fault_time)
                     }
                     // Task has not faulted, so just move on to the next one.
                     //
@@ -666,7 +685,7 @@ impl EreportStore {
                     // current counts.
                     (Ordering::Greater, _) => {
                         let nfaults = new_count.saturating_sub(*count);
-                        (nfaults, now)
+                        (nfaults, fault_time)
                     }
                 };
 
@@ -708,6 +727,7 @@ impl EreportStore {
                         // past and will attempt to make an ereport for it
                         // later, if there's space.
                         *last_unrecorded_fault_time = Some(timestamp);
+                        *last_unrecorded_fault_count = new_count;
                     }
                 }
             } else {
@@ -1010,6 +1030,7 @@ impl EreportBufs {
             task_fault_states: [TaskFaultHistory {
                 count: 0,
                 last_unrecorded_fault_time: None,
+                last_unrecorded_fault_count: 0,
             }; NUM_TASKS],
             fault_count_buf: [0usize; NUM_TASKS],
         }

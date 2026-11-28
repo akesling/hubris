@@ -163,11 +163,15 @@ impl idl::InOrderUpdateImpl for ServerImpl<'_> {
         }
 
         // Check that blocks are delivered in order.
-        let next = self.next_block.get_or_insert(0);
-        if block_num != *next {
+        //
+        // The client may resend a block if it did not see our response to
+        // the first attempt, so the most recently written block is also
+        // accepted. Writing a block erases and reprograms its page, so writing
+        // it again is harmless.
+        let next = self.next_block.unwrap_or(0);
+        if block_num != next && block_num.checked_add(1) != Some(next) {
             return Err(UpdateError::BlockOutOfOrder.into());
         }
-        *next += 1;
 
         let len = block.len();
 
@@ -193,7 +197,10 @@ impl idl::InOrderUpdateImpl for ServerImpl<'_> {
             header_block[len..].fill(ERASE_BYTE);
             if let Err(e) = validate_header_block(component, slot, header_block)
             {
+                // Whatever was sent is not a usable block zero, so the client
+                // has to start over from there.
                 self.header_block = None;
+                self.next_block = None;
                 return Err(e.into());
             }
         } else {
@@ -213,6 +220,11 @@ impl idl::InOrderUpdateImpl for ServerImpl<'_> {
             block_num,
             &flash_page,
         )?;
+
+        // Only move on once the block has been validated and written, so that
+        // a block which failed can be sent again and `next_block` never counts
+        // a block that is not in the slot.
+        self.next_block = Some(block_num + 1);
 
         Ok(())
     }
@@ -377,15 +389,12 @@ impl idl::InOrderUpdateImpl for ServerImpl<'_> {
         data: Leased<idol_runtime::W, [u8]>,
     ) -> Result<(), RequestError<RawCabooseError>> {
         let caboose = caboose_slice(&self.flash, RotComponent::Hubris, slot)?;
-        if offset as usize + data.len() > caboose.len() {
-            return Err(RawCabooseError::InvalidRead.into());
-        }
-        copy_from_caboose_chunk(
-            &self.flash,
-            caboose,
-            offset..offset + data.len() as u32,
-            data,
-        )
+        let end = u32::try_from(data.len())
+            .ok()
+            .and_then(|len| offset.checked_add(len))
+            .filter(|&end| end as usize <= caboose.len())
+            .ok_or(RawCabooseError::InvalidRead)?;
+        copy_from_caboose_chunk(&self.flash, caboose, offset..end, data)
     }
 
     fn caboose_size(
@@ -468,15 +477,12 @@ impl idl::InOrderUpdateImpl for ServerImpl<'_> {
         data: Leased<idol_runtime::W, [u8]>,
     ) -> Result<(), idol_runtime::RequestError<RawCabooseError>> {
         let caboose = caboose_slice(&self.flash, component, slot)?;
-        if offset as usize + data.len() > caboose.len() {
-            return Err(RawCabooseError::InvalidRead.into());
-        }
-        copy_from_caboose_chunk(
-            &self.flash,
-            caboose,
-            offset..offset + data.len() as u32,
-            data,
-        )
+        let end = u32::try_from(data.len())
+            .ok()
+            .and_then(|len| offset.checked_add(len))
+            .filter(|&end| end as usize <= caboose.len())
+            .ok_or(RawCabooseError::InvalidRead)?;
+        copy_from_caboose_chunk(&self.flash, caboose, offset..end, data)
     }
 
     fn component_prep_image_update(
@@ -566,12 +572,14 @@ impl ServerImpl<'_> {
             core::slice::from_mut(&mut pong_header),
         )?;
 
-        let val =
-            if ping_header[1] >= pong_header[1] && page == CfpaPage::Active {
-                (CFPA_PING_FLASH_WORD, ping_header[1])
-            } else {
-                (CFPA_PONG_FLASH_WORD, pong_header[1])
-            };
+        // The active page is the one with the higher version, with ping
+        // winning a tie; the inactive page is the other one.
+        let ping_is_active = ping_header[1] >= pong_header[1];
+        let val = if ping_is_active == (page == CfpaPage::Active) {
+            (CFPA_PING_FLASH_WORD, ping_header[1])
+        } else {
+            (CFPA_PONG_FLASH_WORD, pong_header[1])
+        };
 
         Ok(val)
     }
@@ -769,8 +777,15 @@ impl ServerImpl<'_> {
         &mut self,
         span: Range<u32>,
     ) -> Result<(), UpdateError> {
-        // It's assumed that the caller has done safe math and that
-        // there is no danger here.
+        // The flash controller takes an inclusive range of words, which
+        // cannot express an empty span, so those are handled here. An empty
+        // span is what the callers get when an image fills its slot.
+        if span.start > span.end {
+            return Err(UpdateError::OutOfBounds);
+        }
+        if span.is_empty() {
+            return Ok(());
+        }
         let word_span = (span.start / (BYTES_PER_FLASH_WORD as u32))
             ..=(span.end / (BYTES_PER_FLASH_WORD as u32) - 1);
 
@@ -791,9 +806,22 @@ impl ServerImpl<'_> {
         // Is there a cached image?
         // no, return error
 
+        // An erased page reads back as an ECC error, and an erased or
+        // partly written image may have an implausible length. Flash in that
+        // state does not hold the cached image, so it is reported as a
+        // mismatch. That is the state a failed write leaves behind, and the
+        // caller only writes the image again on a mismatch.
+        let unreadable_is_mismatch = |e| match e {
+            UpdateError::EccDoubleErr | UpdateError::BadLength => {
+                UpdateError::ImageMismatch
+            }
+            e => e,
+        };
+
         // Lengths are rounded up to a flash page boundary.
         let clen = self.cache_image_len()?;
-        let flen = self.flash_image_len(span)?;
+        let flen =
+            self.flash_image_len(span).map_err(unreadable_is_mismatch)?;
         if clen != flen {
             return Err(UpdateError::ImageMismatch);
         }
@@ -810,9 +838,10 @@ impl ServerImpl<'_> {
 
             indirect_flash_read(
                 &self.flash,
-                addr as u32,
+                span.start + addr as u32,
                 &mut flash_page[..size],
-            )?;
+            )
+            .map_err(unreadable_is_mismatch)?;
             if flash_page[0..size] != cached[addr..addr + size] {
                 return Err(UpdateError::ImageMismatch);
             }
@@ -859,9 +888,9 @@ impl ServerImpl<'_> {
         span: Range<u32>,
     ) -> Result<usize, UpdateError> {
         // Returns error if flash page is erased.
-        let staged = image_range(RotComponent::Stage0, SlotId::B);
-        let len = self.flash_image_len(&staged.0)?;
-        if len as u32 > span.end || len > self.fw_cache.as_bytes().len() {
+        // `flash_image_len` has checked the length against the span.
+        let len = self.flash_image_len(&span)?;
+        if len > self.fw_cache.as_bytes().len() {
             return Err(UpdateError::BadLength);
         }
         indirect_flash_read(
@@ -887,7 +916,7 @@ impl ServerImpl<'_> {
         }
         // Sanity check could be repeated here.
         // erase/write each flash page.
-        let chunks = self.fw_cache[..]
+        let chunks = self.fw_cache[..clen / core::mem::size_of::<u32>()]
             .as_bytes()
             .chunks_exact(BYTES_PER_FLASH_PAGE);
         for (block_num, block) in chunks.enumerate() {

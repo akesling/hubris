@@ -488,8 +488,10 @@ impl Max5970 {
             sum += ((c[0] as u16) << 2) | (c[1] as u16);
         }
         let mean = sum / 50;
-        let [msb, lsb] = mean.to_be_bytes();
-        self.convert_current(status, msb, lsb)
+
+        // `convert_current` expects the value as it is laid out in the ADC
+        // registers: the upper 8 bits in the MSB and the lower 2 in the LSB.
+        self.convert_current(status, (mean >> 2) as u8, (mean & 0b11) as u8)
     }
 }
 

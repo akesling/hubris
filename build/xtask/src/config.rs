@@ -102,6 +102,7 @@ impl Config {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct CabooseConfig {
     /// List of tasks that are allowed to access the caboose
     #[serde(default)]
@@ -287,6 +288,25 @@ impl Config {
                 task_ram_region,
                 &format!("`max-sizes` for {name}"),
             )?;
+        }
+
+        // Region names in those maps are only ever looked up by the name of
+        // a real memory region, so a misspelled name would otherwise be
+        // silently ignored.
+        for name in kernel.requires.keys() {
+            if !outputs.contains_key(name) {
+                bail!("kernel `requires` names unknown memory region '{name}'");
+            }
+        }
+        for (name, task) in &tasks {
+            for region in task.max_sizes.keys() {
+                if !outputs.contains_key(region) {
+                    bail!(
+                        "`max-sizes` for {name} names unknown memory region \
+                         '{region}'"
+                    );
+                }
+            }
         }
 
         Ok(Config {

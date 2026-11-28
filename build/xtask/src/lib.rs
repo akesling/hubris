@@ -50,8 +50,8 @@ pub struct CabooseArgs {
     /// This is intended to be used when an engineering image must be
     /// flashed in an environment that expects a particular caboose version.
     ///
-    /// This environment variable is, naturally, ignored if the app.toml does
-    /// not have a [caboose] section.
-    #[clap(env = "HUBRIS_CABOOSE_VERS")]
+    /// This option is, naturally, ignored if the app.toml does not have a
+    /// [caboose] section.
+    #[clap(long = "caboose-version", env = "HUBRIS_CABOOSE_VERS")]
     pub version_override: Option<String>,
 }

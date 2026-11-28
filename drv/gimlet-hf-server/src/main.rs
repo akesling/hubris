@@ -237,6 +237,14 @@ impl ServerImpl {
         }
     }
 
+    /// Checks that the `len` bytes starting at `addr` are within the flash
+    fn check_addr(&self, addr: u32, len: usize) -> Result<(), HfError> {
+        match (addr as usize).checked_add(len) {
+            Some(end) if end <= self.capacity => Ok(()),
+            _ => Err(HfError::BadAddress),
+        }
+    }
+
     fn page_program_raw(
         &mut self,
         addr: u32,
@@ -332,6 +340,7 @@ impl ServerImpl {
         {
             return Err(HfError::Sector0IsReserved);
         }
+        self.check_addr(addr, 1)?;
         self.check_muxed_to_sp()?;
         self.set_and_check_write_enable()?;
         self.qspi.sector_erase(addr).map_err(qspi_to_hf)?;
@@ -624,6 +633,7 @@ impl idl::InOrderHostFlashImpl for ServerImpl {
         {
             return Err(HfError::Sector0IsReserved.into());
         }
+        self.check_addr(addr, data.len())?;
         self.check_muxed_to_sp()?;
         // Read the entire data block into our address space.
         data.read_range(0..data.len(), &mut block[..data.len()])
@@ -656,7 +666,13 @@ impl idl::InOrderHostFlashImpl for ServerImpl {
         dest: LenLimit<Leased<W, [u8]>, PAGE_SIZE_BYTES>,
     ) -> Result<(), RequestError<HfError>> {
         flash_block!(block);
+        self.check_addr(addr, dest.len())?;
         self.check_muxed_to_sp()?;
+        // The QSPI driver does not accept empty reads, and there's nothing to
+        // do for one anyway.
+        if dest.is_empty() {
+            return Ok(());
+        }
         self.qspi
             .read_memory(addr, &mut block[..dest.len()])
             .map_err(qspi_to_hf)?;

@@ -103,10 +103,12 @@ impl IgnitionController {
         use drv_ignition_api::TransceiverSelect as IgnitionTxrSelect;
 
         // Convert `target` to a range (either of length 1, if we got a target,
-        // or for all targets).
+        // or for all targets). `target` comes straight from MGS, so build the
+        // range as `u32`s to keep `t + 1` from overflowing; an out-of-range
+        // target is rejected by the ignition server below.
         let targets = match target {
-            Some(t) => t..t + 1,
-            None => 0..self.num_ports()? as u8,
+            Some(t) => u32::from(t)..u32::from(t) + 1,
+            None => 0..self.num_ports()?,
         };
 
         // Convert `transceiver_select` into a vec of at most 3 items (all
@@ -136,6 +138,9 @@ impl IgnitionController {
         // level, is it sufficient for them to be able to call us separately for
         // each target/transceiver they care about?
         for target in targets {
+            // Every value in `targets` came from a `u8` (either `target` or
+            // the ignition server's port count), so this cast is lossless.
+            let target = target as u8;
             for &txr in &txrs {
                 self.task
                     .clear_transceiver_events(target, txr)

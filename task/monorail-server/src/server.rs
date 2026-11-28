@@ -423,6 +423,10 @@ impl<'a, R: Vsc7448Rw> idl::InOrderMonorailImpl for ServerImpl<'a, R> {
         } else if self.map.port_config(port).is_none() {
             return Err(MonorailError::UnconfiguredPort.into());
         }
+        // MIIM register addresses are 5 bits
+        if reg > 0x1f {
+            return Err(MonorailError::OutOfRange.into());
+        }
         let addr = PhyRegisterAddress::from_page_and_addr_unchecked(page, reg);
         match self.bsp.phy_fn(port, |phy| phy.read(addr)) {
             None => Err(MonorailError::NoPhy.into()),
@@ -441,6 +445,10 @@ impl<'a, R: Vsc7448Rw> idl::InOrderMonorailImpl for ServerImpl<'a, R> {
         value: u16,
     ) -> Result<(), RequestError<MonorailError>> {
         self.check_port(port)?;
+        // MIIM register addresses are 5 bits
+        if reg > 0x1f {
+            return Err(MonorailError::OutOfRange.into());
+        }
         let addr = PhyRegisterAddress::from_page_and_addr_unchecked(page, reg);
         match self.bsp.phy_fn(port, |phy| phy.write(addr, value)) {
             None => Err(MonorailError::NoPhy.into()),

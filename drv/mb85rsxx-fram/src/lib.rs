@@ -180,11 +180,10 @@ impl<S: SpiServer, const ID: u16> Fram<S, { ID }> {
     ///
     /// - If the base address is higher than the highest address in the FRAM
     ///   chip's address space ([`Self::MAX_ADDR`]).
-    /// - If the *last* address to read from i.e. `addr + buf.len()`) is larger
-    ///   than the highest address of this FRAM chip's address space
-    ///   ([`Self::MAX_ADDR`]). In this case, the read would wrap around to the
-    ///   beginning of the FRAM. You probably don't actually want that, so we
-    ///   won't let you do it.
+    /// - If the end of the read (i.e. `addr + buf.len()`) is past the end of
+    ///   this FRAM chip's address space ([`Self::SIZE`]). In this case, the
+    ///   read would wrap around to the beginning of the FRAM. You probably
+    ///   don't actually want that, so we won't let you do it.
     pub fn read(&self, addr: usize, buf: &mut [u8]) -> Result<(), SpiError> {
         Self::bounds_check(addr, buf.len());
 
@@ -245,7 +244,7 @@ impl<S: SpiServer, const ID: u16> Fram<S, { ID }> {
         let Some(end_addr) = addr.checked_add(len) else {
             panic!();
         };
-        if end_addr > Self::MAX_ADDR {
+        if end_addr > Self::SIZE {
             panic!();
         }
     }
@@ -272,11 +271,10 @@ impl<S: SpiServer, const ID: u16> WritableFram<'_, S, { ID }> {
     ///
     /// - If the base address is higher than the highest address in the FRAM
     ///   chip's address space ([`Self::MAX_ADDR`]).
-    /// - If the *last* address to read from i.e. `addr + buf.len()`) is larger
-    ///   than the highest address of this FRAM chip's address space
-    ///   ([`Self::MAX_ADDR`]). In this case, the read would wrap around to the
-    ///   beginning of the FRAM. You probably don't actually want that, so we
-    ///   won't let you do it.
+    /// - If the end of the write (i.e. `addr + buf.len()`) is past the end of
+    ///   this FRAM chip's address space ([`Self::SIZE`]). In this case, the
+    ///   write would wrap around to the beginning of the FRAM. You probably
+    ///   don't actually want that, so we won't let you do it.
     pub fn write(&self, addr: usize, buf: &[u8]) -> Result<(), SpiError> {
         Fram::<S, { ID }>::bounds_check(addr, buf.len());
 

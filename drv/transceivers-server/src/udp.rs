@@ -70,6 +70,10 @@ enum Trace {
 
 counted_ringbuf!(Trace, 32, Trace::None);
 
+/// Size of the scratch buffer used to pull a single module's I2C read data
+/// out of the FPGA, and therefore the largest read we can service per module.
+const I2C_READ_BUF_SIZE: usize = 128;
+
 ////////////////////////////////////////////////////////////////////////////////
 #[derive(Copy, Clone, PartialEq)]
 struct ResponseSize {
@@ -398,8 +402,13 @@ impl ServerImpl {
                 let read_data = read.len() as usize * mask.count();
                 let module_err =
                     HwError::MAX_SIZE * (num_invalid + num_disabled);
-                if read_data + module_err
-                    > transceiver_messages::MAX_PAYLOAD_SIZE
+                //
+                // The length in a `MemoryRead` off the wire has not been
+                // validated, so also reject reads which would not fit in our
+                // per-module read buffer.
+                if read.len() as usize > I2C_READ_BUF_SIZE
+                    || read_data + module_err
+                        > transceiver_messages::MAX_PAYLOAD_SIZE
                 {
                     return (
                         MessageBody::Error(ProtocolError::RequestTooLarge),
@@ -1180,7 +1189,7 @@ impl ServerImpl {
         let mut failure_types = LogicalPortFailureTypes::default();
 
         for port in result.success().to_indices() {
-            let mut buf = [0u8; 128];
+            let mut buf = [0u8; I2C_READ_BUF_SIZE];
             let port_loc = port.get_physical_location();
 
             // If we have not encountered any errors, keep pulling full

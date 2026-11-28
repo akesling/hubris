@@ -799,24 +799,16 @@ impl FunctionCallCollector<'_> {
         let is_grp_rel =
             |g| g == &InsnGroupId(InsnGroupType::CS_GRP_BRANCH_RELATIVE as u8);
 
+        // These predicates are properties of the instruction as a whole, so
+        // compute each of them over all of the instruction's groups.
+        let groups = detail.groups();
+        let is_call = groups.iter().any(is_grp_call);
+        let is_rel = groups.iter().any(is_grp_rel);
+
         // Detect tail calls, which are jumps at the final instruction
         // when the function itself has no stack frame.
-        let is_tail_call = |g| is_grp_jump(g) && can_tail;
-        let is_branching_instr = detail.groups().iter().any(|g| {
-            // NOTE: `is_tail_call` was a check before we started checking
-            // `is_grp_rel`. As of 2026-07-09, James *thinks* the latter check
-            // is a superset of the former, and we can probably remove it, but
-            // isn't that sure about it, and hasn't had time to look deeper.
-            // For now, we leave this as a tombstone to see if we ever observe
-            // this in practice.
-            if !is_grp_rel(g) && is_tail_call(g) {
-                panic!(
-                    "this check is NOT obsolete, please @jamesmunns about this"
-                );
-            }
-
-            is_grp_call(g) || is_grp_rel(g) || is_tail_call(g)
-        });
+        let is_tail_call = groups.iter().any(is_grp_jump) && can_tail;
+        let is_branching_instr = is_call || is_rel || is_tail_call;
 
         if is_branching_instr {
             // On Arm/Thumb, a jump always has some kind of operand,
@@ -851,6 +843,21 @@ impl FunctionCallCollector<'_> {
                 self.missing_calls += 1;
                 return Ok(());
             };
+
+            // NOTE: `is_tail_call` was a check before we started checking
+            // `is_rel`. As of 2026-07-09, James *thinks* the latter check
+            // is a superset of the former for jumps to an immediate target,
+            // and we can probably remove it, but isn't that sure about it,
+            // and hasn't had time to look deeper. For now, we leave this as a
+            // tombstone to see if we ever observe this in practice.
+            if is_tail_call && !is_call && !is_rel {
+                bail!(
+                    "{}: found a tail call to an immediate target that is \
+                     not a relative branch; the `is_tail_call` check is NOT \
+                     obsolete, please @jamesmunns about this",
+                    self.name
+                );
+            }
             let target = u32::try_from(target).unwrap();
 
             // Note any recursive calls to the same function, and ignore

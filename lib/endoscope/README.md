@@ -34,7 +34,7 @@ The steps for execution are along these lines:
   - Continue execution
   - Poll DHCSR for S_HALT state or timeout.
   - The attestation log will be reset.
-  - If halted && `SHARED.magic == Shared::MAGIC` && `SHARED.state == State::Done`
+  - If halted && `SHARED.state == State::Done`
       - then read out the `digest` field.
   - Clean up any STM32 debug state.
   - Tear down the SWD session.
@@ -156,26 +156,22 @@ pub enum State {
     Done = 0x1dec1a0,
 }
 
-#[repr(C)]
+#[repr(C, packed)]
 pub struct Shared {
-    pub state: State,
+    pub state: u32,
     pub digest: [u8; DIGEST_SIZE],
-}
-
-impl Shared {
-    const MAGIC: u32 = 0x1de2019;
 }
 ```
 
-We'll dump the four 32-bit words and then the 32-byte SHA3-256 digest.
+We'll dump the 32-bit state word and then the 32-byte SHA3-256 digest that
+immediately follows it.
 
 ```sh
-$ probe-rs read --probe ${PROBE} --chip ${CHIP} b32 ${SHARED} 4
-01de2019 01dec1a0 08000000 00100000 
-# That is the magic = 0x1de_2019, state: State = 0x1de_c1a0 /* Done */
-# Flash start address 0x0800_0000, and Flash length 0x0010_0000
+$ probe-rs read --probe ${PROBE} --chip ${CHIP} b32 ${SHARED} 1
+01dec1a0
+# That is the state: State = 0x1de_c1a0 /* Done */
 
-$ probe-rs read --probe ${PROBE} --chip ${CHIP} b8 $(( ${SHARED} + 16 )) 32 |
+$ probe-rs read --probe ${PROBE} --chip ${CHIP} b8 $(( ${SHARED} + 4 )) 32 |
   sed -e 's/ //g'
 036f35ccafba2a6e09d755db33a5be73dbc2eed0335eb21e3b78be4e15b8f754
 # That is the Sha3-256 digest of the entire active flash bank.
@@ -185,7 +181,7 @@ Or, as the struct being used:
 
 ```rust
 Shared {
-    state: State::Done,
+    state: State::Done as u32,
     digest: [
         03, 6f, 35, cc, af, ba, 2a, 6e,
         09, d7, 55, db, 33, a5, be, 73,

@@ -751,7 +751,9 @@ impl DebugPort {
         segment: DirectBarSegment,
         offset: impl Into<u32> + Copy,
     ) -> Result<u32, FpgaError> {
-        assert!(offset.into() < 1 << 28);
+        if offset.into() >= 1 << 28 {
+            return Err(FpgaError::InvalidValue);
+        }
 
         let state = self.state()?;
         if !state.send_buffer_empty() || !state.receive_buffer_empty() {
@@ -808,7 +810,9 @@ impl DebugPort {
         offset: impl Into<u32> + Copy,
         value: impl Into<u32>,
     ) -> Result<(), FpgaError> {
-        assert!(offset.into() < 1 << 28);
+        if offset.into() >= 1 << 28 {
+            return Err(FpgaError::InvalidValue);
+        }
 
         let state = self.state()?;
         if !state.send_buffer_empty() || !state.receive_buffer_empty() {
@@ -926,6 +930,8 @@ impl DebugPort {
 
     /// Write the SPI EEPROM Status register.
     pub fn set_spi_eeprom_status(&self, value: u8) -> Result<(), FpgaError> {
+        self.send_spi_eeprom_instruction(SpiEepromInstruction::WriteEnable)?;
+
         // Request the WRSR instruction with the given value.
         self.write_direct(
             DirectBarSegment::Bar0,
@@ -941,7 +947,7 @@ impl DebugPort {
         self.write_direct(
             DirectBarSegment::Bar0,
             TofinoBar0Registers::SpiCommand,
-            Self::spi_command(1, 0),
+            Self::spi_command(2, 0),
         )?;
 
         self.await_spi_request_done()

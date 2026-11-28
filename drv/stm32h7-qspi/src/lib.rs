@@ -285,7 +285,11 @@ impl Qspi {
                 sys_irq_control(self.interrupt, true);
                 // And wait for it to arrive.
                 sys_recv_notification(self.interrupt);
-                if self.reg.sr.read().ftf().bit() {
+                // The error interrupts are also enabled at this point; if one
+                // of them woke us, stop waiting so that the checks at the top
+                // of the outer loop can report it.
+                let sr = self.reg.sr.read();
+                if sr.ftf().bit() || sr.tef().bit() || sr.tof().bit() {
                     break;
                 }
             }
@@ -299,6 +303,18 @@ impl Qspi {
             .cr
             .modify(|_, w| w.ftie().clear_bit().tcie().set_bit());
         while self.transfer_not_complete() {
+            // If the transfer has failed, it may never complete; report the
+            // error instead of waiting for it.
+            let sr = self.reg.sr.read();
+            if sr.tof().bit_is_set() {
+                self.reg.fcr.modify(|_, w| w.ctof().set_bit());
+                return Err(QspiError::Timeout);
+            }
+            if sr.tef().bit_is_set() {
+                self.reg.fcr.modify(|_, w| w.ctef().set_bit());
+                return Err(QspiError::TransferError);
+            }
+
             // Unmask our interrupt.
             sys_irq_control(self.interrupt, true);
             // And wait for it to arrive.

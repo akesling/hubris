@@ -11,12 +11,14 @@ use std::collections::BTreeMap;
 /// this image.  The auxiliary flash is used to offload storage of large
 /// configuration files (e.g. FPGA bitstreams)
 #[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct AuxFlash {
     pub blobs: Vec<AuxFlashBlob>,
 }
 
 /// A single binary blob, encoded into the auxiliary flash file.
 #[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct AuxFlashBlob {
     pub file: String,
     pub unzip: Option<String>,

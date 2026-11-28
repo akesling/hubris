@@ -303,13 +303,15 @@ impl<T> core::fmt::Debug for USlice<T> {
 }
 
 /// Extracts the base/bound part of a `ULease` as a `USlice` of bytes.
-impl<'a> From<&'a abi::ULease> for USlice<u8> {
-    fn from(lease: &'a abi::ULease) -> Self {
-        Self {
-            base_address: lease.base_address.as_usize(),
-            length: lease.length,
-            _marker: PhantomData,
-        }
+///
+/// The lease contents are controlled by the lender, so this applies the same
+/// checks as `USlice::from_raw` and fails if the leased area would wrap around
+/// the end of the address space.
+impl<'a> TryFrom<&'a abi::ULease> for USlice<u8> {
+    type Error = UsageError;
+
+    fn try_from(lease: &'a abi::ULease) -> Result<Self, Self::Error> {
+        Self::from_raw(lease.base_address.as_usize(), lease.length)
     }
 }
 

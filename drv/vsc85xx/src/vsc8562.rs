@@ -1009,7 +1009,7 @@ impl Sd6gObCfg {
         if self.ob_ena1v_mode > 1
             || self.ob_pol > 1
             || self.ob_post0 > 63
-            || self.ob_post1 > 5
+            || self.ob_post1 > 31
             || self.ob_sr_h > 1
             || self.ob_resistor_ctr > 15
             || self.ob_sr > 15

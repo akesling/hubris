@@ -46,7 +46,7 @@ where
         let Some(end) = self.pos.checked_add(buf.len()) else {
             return Err(Error::EndOfLease);
         };
-        if end >= self.lease.len() {
+        if end > self.lease.len() {
             return Err(Error::EndOfLease);
         }
         self.lease

@@ -18,14 +18,15 @@ pub fn run(
         let config = PackageConfig::new(cfg, false, false)
             .context("could not create build configuration")?;
 
-        let image_name = image_name.unwrap_or(String::from("default"));
-
-        let image_name = config
-            .toml
-            .image_names
-            .iter()
-            .find(|name| name == &&image_name)
-            .ok_or(Error::msg(format!("cannot find image {image_name}")))?;
+        let image_name = match &image_name {
+            Some(image_name) => config
+                .toml
+                .image_names
+                .iter()
+                .find(|name| name == &image_name)
+                .ok_or(Error::msg(format!("cannot find image {image_name}")))?,
+            None => &config.toml.image_names[0],
+        };
 
         let final_path =
             config.img_file(config.toml.archive_name(image_name), image_name);

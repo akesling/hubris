@@ -137,6 +137,12 @@ enum Trace {
         state: PowerState,
         why: StateChangeReason,
     },
+    SetStateError {
+        now: u64,
+        why: StateChangeReason,
+        #[count(children)]
+        err: SeqError,
+    },
     HfMux {
         now: u64,
         state: Option<HfMuxState>,
@@ -502,9 +508,16 @@ impl ServerImpl {
                     }
                 }
                 Err(err) => {
-                    // The only error we should see from `set_state()` is an illegal
-                    // transition, if we're not currently in A0.
-                    assert!(matches!(err, SeqError::IllegalTransition));
+                    // The error we expect from `set_state()` is an illegal
+                    // transition, if we're not currently in A0. The sequencer
+                    // can also fail partway through the transition (or have
+                    // restarted); record what happened and let the state
+                    // check below decide whether to retry.
+                    ringbuf_entry!(Trace::SetStateError {
+                        now: sys_get_timer().now,
+                        why,
+                        err,
+                    });
                 }
             };
 
@@ -1091,26 +1104,34 @@ impl ServerImpl {
                 Some(SpToHost::Ack)
             }
             HostToSp::GetPhase2Data { hash, offset } => {
-                // We don't have a response to transmit now, but need to avoid
-                // sending periodic 0s until we do have a response. Instruct
-                // `tx_buf` that we're waiting for the host phase2 data to show
-                // up.
-                self.tx_buf.set_waiting_for_phase2_data(
-                    header.sequence,
-                    hash,
-                    offset,
-                );
-
                 // Ask control-plane-agent to fetch this data for us; it will
-                // notify us when it arrives.
-                self.cp_agent
-                    .fetch_host_phase2_data(
+                // notify us when it arrives. This fails if control-plane-agent
+                // has restarted since we last talked to it, in which case
+                // trying again reaches the new instance.
+                let fetch = || {
+                    self.cp_agent.fetch_host_phase2_data(
                         hash,
                         offset,
                         notifications::CONTROL_PLANE_AGENT_BIT,
                     )
-                    .unwrap_lite();
-                None
+                };
+                match fetch().or_else(|_| fetch()) {
+                    Ok(()) => {
+                        // We don't have a response to transmit now, but need
+                        // to avoid sending periodic 0s until we do have a
+                        // response. Instruct `tx_buf` that we're waiting for
+                        // the host phase2 data to show up.
+                        self.tx_buf.set_waiting_for_phase2_data(
+                            header.sequence,
+                            hash,
+                            offset,
+                        );
+                        None
+                    }
+                    // If we can't get data, all we can do is send the host a
+                    // response with no data; it can decide to retry later.
+                    Err(_) => Some(SpToHost::Phase2Data),
+                }
             }
             HostToSp::KeyLookup {
                 key,

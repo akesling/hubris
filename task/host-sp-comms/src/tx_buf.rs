@@ -84,16 +84,21 @@ impl TxBuf {
     ///   in between request/response phases - the host is waiting for us to
     ///   send a response)
     ///
+    /// If we were already waiting for phase2 data (i.e., the host sent a new
+    /// request before we answered its previous one), the new request replaces
+    /// the old one, just as encoding a response to any other request would.
+    ///
     /// # Panics
     ///
-    /// If we are in any state other than `Idle`.
+    /// If we still have data from a previously-encoded message that hasn't been
+    /// sent.
     pub(crate) fn set_waiting_for_phase2_data(
         &mut self,
         sequence: u64,
         hash: [u8; 32],
         offset: u64,
     ) {
-        assert!(matches!(self.state, State::Idle));
+        assert!(!matches!(self.state, State::ToSend(_)));
         self.state = State::WaitingForPhase2Data(WaitingForPhase2Data {
             sequence,
             hash,

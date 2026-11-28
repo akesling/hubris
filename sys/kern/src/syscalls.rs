@@ -505,7 +505,7 @@ fn borrow_read(
         return Err(UserError::Recoverable(abi::DEFECT, NextTask::Same));
     }
 
-    let leased_area = USlice::from(&lease);
+    let leased_area = lease_area(tasks, lender, &lease)?;
 
     // Note: we do not explicitly check that the lender has access to
     // `leased_area` because `safe_copy` will do it.
@@ -548,7 +548,7 @@ fn borrow_write(
         return Err(UserError::Recoverable(abi::DEFECT, NextTask::Same));
     }
 
-    let leased_area = USlice::from(&lease);
+    let leased_area = lease_area(tasks, lender, &lease)?;
 
     // Note: we do not explicitly check that the lender has access to
     // `leased_area` because `safe_copy` will do it.
@@ -656,6 +656,27 @@ fn borrow_lease(
         // borrower, which might be bad.)
         Err(FaultInfo::SyscallUsage(UsageError::LeaseOutOfRange).into())
     }
+}
+
+/// Converts the area described by `lease`, which was read from the lease table
+/// of `tasks[lender]`, into a `USlice`.
+///
+/// The lease contents are controlled by the lender, so the area may not be a
+/// valid slice (in particular, it may wrap the end of the address space). If
+/// that's the case, this faults the lender and returns a `DEFECT` error for the
+/// borrower.
+///
+/// Note that this does not check that the lender has access to the area.
+fn lease_area(
+    tasks: &mut [Task],
+    lender: usize,
+    lease: &ULease,
+) -> Result<USlice<u8>, UserError> {
+    USlice::try_from(lease).map_err(|e| {
+        let wake_hint =
+            task::force_fault(tasks, lender, FaultInfo::SyscallUsage(e));
+        UserError::Recoverable(abi::DEFECT, wake_hint)
+    })
 }
 
 /// Transfers a message from caller's context into callee's. This may be called
@@ -857,18 +878,23 @@ fn reply_fault(
         }
     }
 
-    // Check and deliver the fault. We explicitly discard its scheduling hint,
-    // because the caller is lower priority than we are.
-    let _hint = task::force_fault(
+    // Check and deliver the fault.
+    let hint = task::force_fault(
         tasks,
         callee,
         FaultInfo::FromServer(caller_id, reason),
     );
 
     // KEY ASSUMPTION: sends go from less important tasks to more important
-    // tasks. As a result, Reply doesn't have scheduling implications unless
-    // the task using it faults.
-    Ok(NextTask::Same)
+    // tasks. As a result, Reply doesn't have scheduling implications for the
+    // task being replied to: it is lower priority than we are, and it's now
+    // faulted anyway. However, delivering the fault may have woken the
+    // supervisor, in which case we need to honor the hint to maintain the
+    // scheduler invariant that the highest priority task is always running.
+    match hint {
+        NextTask::Specific(i) => Ok(NextTask::Specific(i)),
+        NextTask::Same | NextTask::Other => Ok(NextTask::Same),
+    }
 }
 
 /// Implementation of the `IRQ_STATUS` syscall.

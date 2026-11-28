@@ -293,7 +293,7 @@ impl Emc2305 {
 
         // See section 4.4.1 in the datasheet for details
         //
-        // The tachometer reading represents the number of 32 KHz clock cycles
+        // The tachometer reading represents the number of 32.768 kHz clock cycles
         // counted in a single revolution of the fan.
         //
         // So to get from the tach count to the time per revolution:
@@ -306,11 +306,11 @@ impl Emc2305 {
         //   poles = 2
         //   n = edges measured (set to 5 in `cfg1` above)
         //   m = range multiplier (2x, per configuration above)
-        //   f_TACH = tachometer measurement frequency (32 KHz)
+        //   f_TACH = tachometer measurement frequency (32.768 kHz)
         //   count = reading
         //
         // Doing the math, we end up with
-        //   RPM = 7680000 / count
+        //   RPM = 7864320 / count
         //
         // The count field is a 12-bit value, shifted by 3 and split between the
         // high and low bytes (see TACHOMETER READING HIGH BYTE REGISTER and
@@ -328,7 +328,7 @@ impl Emc2305 {
             return Ok(Rpm(0));
         }
 
-        let rpm = 7_680_000 / count;
+        let rpm = 7_864_320 / count;
         let Ok(rpm) = rpm.try_into() else {
             ringbuf_entry!(Trace::TachOverflow(count));
             return Err(ResponseCode::BadDeviceState);

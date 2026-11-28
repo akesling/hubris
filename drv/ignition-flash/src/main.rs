@@ -206,6 +206,12 @@ impl<S: SpiServer> ServerImpl<'_, S> {
                 .ignition_control
                 .modify(|r| r.set_mux_to_ignition(selected));
             self.is_selected = selected;
+            if !selected {
+                // Whoever has the flash while we are deselected may put it
+                // back into deep power-down mode, so release it again the
+                // next time that we are selected.
+                self.is_powered_up = false;
+            }
         }
     }
 
@@ -256,13 +262,18 @@ impl<S: SpiServer> ServerImpl<'_, S> {
         addr: Option<u32>,
         count: usize,
     ) -> Result<&[u8], IgnitionFlashError> {
+        // Commands without an address are replied to immediately after the
+        // opcode byte.
+        let header = if addr.is_some() { 4 } else { 1 };
         self.ping[0] = command as u8;
         if let Some(addr) = addr {
             self.ping[1..4].copy_from_slice(&addr.to_be_bytes()[1..]);
         }
-        self.dev
-            .exchange(&self.ping[..4 + count], &mut self.pong[..4 + count])?;
-        Ok(&self.pong[4..][..count])
+        self.dev.exchange(
+            &self.ping[..header + count],
+            &mut self.pong[..header + count],
+        )?;
+        Ok(&self.pong[header..][..count])
     }
 
     fn write_enable(&mut self) -> Result<(), IgnitionFlashError> {

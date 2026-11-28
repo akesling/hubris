@@ -48,4 +48,38 @@ pub mod nested {
     }
 }
 
+/// Exercises the `no_dedup` forms, which do not require the entry type to
+/// implement `PartialEq`. Checking this example with each combination of the
+/// `disabled` and `counters-disabled` features covers their fallback arms.
+pub mod no_dedup {
+    #[derive(ringbuf::Count, Debug, Copy, Clone)]
+    pub enum Event {
+        #[count(skip)]
+        NothingHappened,
+        SomethingHappened,
+    }
+
+    ringbuf::counted_ringbuf!(Event, 16, Event::NothingHappened, no_dedup);
+    ringbuf::counted_ringbuf!(
+        NAMED_NO_DEDUP,
+        Event,
+        16,
+        Event::NothingHappened,
+        no_dedup
+    );
+    ringbuf::ringbuf!(
+        NON_COUNTED_NO_DEDUP,
+        Event,
+        16,
+        Event::NothingHappened,
+        no_dedup
+    );
+
+    pub fn example() {
+        ringbuf::ringbuf_entry!(Event::SomethingHappened);
+        ringbuf::ringbuf_entry!(NAMED_NO_DEDUP, Event::SomethingHappened);
+        ringbuf::ringbuf_entry!(NON_COUNTED_NO_DEDUP, Event::SomethingHappened);
+    }
+}
+
 fn main() {}

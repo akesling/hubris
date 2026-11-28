@@ -64,8 +64,9 @@ struct Coefficients {
 pub struct Adm127X {
     /// Underlying I2C device
     device: I2cDevice,
-    /// Value of the rsense resistor, in milliohms
-    rsense: i32,
+    /// Value of the rsense resistor, in milliohms (which need not be a whole
+    /// number of milliohms)
+    rsense: f32,
     /// Our (cached) coefficients
     coefficients: Cell<Option<Coefficients>>,
     /// Our (cached) configuration
@@ -92,10 +93,20 @@ impl Adm127X {
     pub fn new(device: &I2cDevice, rsense: Ohms) -> Self {
         Self {
             device: *device,
-            rsense: (rsense.0 * 1000.0).round() as i32,
+            rsense: rsense.0 * 1000.0,
             coefficients: Cell::new(None),
             config: Cell::new(None),
         }
+    }
+
+    ///
+    /// Scales a per-milliohm `m` coefficient by our sense resistor.  The
+    /// multiplication is done in floating point and only the product is
+    /// rounded, so that a fractional-milliohm resistor is not itself rounded
+    /// to a whole number of milliohms.
+    ///
+    fn scale_m(&self, m: f32) -> i32 {
+        (m * self.rsense).round() as i32
     }
 
     fn read_config(&self) -> Result<adm127x::PMON_CONFIG::CommandData, Error> {
@@ -164,12 +175,12 @@ impl Adm127X {
         //
         let current = match irange {
             IRange::Range30mV => pmbus::Coefficients {
-                m: 663 * self.rsense,
+                m: self.scale_m(663.0),
                 b: 20480,
                 R: -1,
             },
             IRange::Range15mV => pmbus::Coefficients {
-                m: 1326 * self.rsense,
+                m: self.scale_m(1326.0),
                 b: 20480,
                 R: -1,
             },
@@ -182,22 +193,22 @@ impl Adm127X {
         //
         let power = match (irange, vrange) {
             (IRange::Range15mV, VRange::Range60V) => pmbus::Coefficients {
-                m: 3512 * self.rsense,
+                m: self.scale_m(3512.0),
                 b: 0,
                 R: -2,
             },
             (IRange::Range15mV, VRange::Range100V) => pmbus::Coefficients {
-                m: 21071 * self.rsense,
+                m: self.scale_m(21071.0),
                 b: 0,
                 R: -3,
             },
             (IRange::Range30mV, VRange::Range60V) => pmbus::Coefficients {
-                m: 17561 * self.rsense,
+                m: self.scale_m(17561.0),
                 b: 0,
                 R: -3,
             },
             (IRange::Range30mV, VRange::Range100V) => pmbus::Coefficients {
-                m: 10535 * self.rsense,
+                m: self.scale_m(10535.0),
                 b: 0,
                 R: -3,
             },

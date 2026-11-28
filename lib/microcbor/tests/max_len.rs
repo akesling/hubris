@@ -34,6 +34,16 @@ struct TestStructEreport {
     field2: TestEnum,
 }
 
+// As `TestStructEreport`, but deriving only `EncodeFields`, to ensure that the
+// `#[ereport(...)]` attribute is accepted without also deriving `Encode`.
+#[derive(Debug, EncodeFields, Arbitrary)]
+#[ereport(class = "test.my_cool_ereport", version = 420)]
+struct TestFieldsEreport {
+    #[cbor(rename = "a")]
+    field1: u32,
+    field2: TestEnum,
+}
+
 #[derive(Debug, Encode, EncodeFields, Arbitrary)]
 struct TestStruct2<D> {
     #[cbor(skip_if_nil)]
@@ -176,5 +186,18 @@ fn ereport_struct_max_len() {
     assert_eq!(
         TestStructEreport::MAX_CBOR_LEN,
         TestStruct::MAX_CBOR_LEN + ereport_fields_extra_len
+    );
+}
+
+#[test]
+fn ereport_fields_only_max_len() {
+    let ereport_fields_extra_len = microcbor::str_cbor_len("k")
+        + microcbor::str_cbor_len("test.my_cool_ereport")
+        + microcbor::str_cbor_len("v")
+        + microcbor::u32_cbor_len(420);
+    assert_eq!(
+        <TestFieldsEreport as EncodeFields<()>>::MAX_FIELDS_LEN,
+        <TestStruct as EncodeFields<()>>::MAX_FIELDS_LEN
+            + ereport_fields_extra_len
     );
 }

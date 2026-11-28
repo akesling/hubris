@@ -1029,6 +1029,9 @@ impl<S: SpiServer> idl::InOrderSpRotImpl for ServerImpl<S> {
 
         match rsp.body {
             Ok(RspBody::Attest(Ok(AttestRsp::Record))) => Ok(()),
+            Ok(RspBody::Attest(Err(e))) => {
+                Err(AttestOrSprotError::Attest(e).into())
+            }
             Ok(_) => Err(AttestOrSprotError::Sprot(SprotError::Protocol(
                 SprotProtocolError::UnexpectedResponse,
             ))

@@ -161,6 +161,11 @@ fn check_inner(states: &mut [TaskStatus], now: u64) -> Result<bool, Error> {
             // Note that this command does _not_ clear task holds! For that, you
             // must issue Release, below. This means it's useful for starting
             // the task but still catching it on the _next_ fault.
+            //
+            // The task is running again as of now, whatever it was doing
+            // before; record that, so that its next fault is handled and so
+            // that a held fault or pending timeout does not restart it again.
+            state.state = TaskState::Running { started_at: now };
             kipc::reinit_task(ndx, true);
         }
 

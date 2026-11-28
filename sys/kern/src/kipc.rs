@@ -211,10 +211,16 @@ fn fault_task(
     }
 
     let id = current_id(tasks, caller);
-    let _ = crate::task::force_fault(tasks, index, FaultInfo::Injected(id));
+    let hint = crate::task::force_fault(tasks, index, FaultInfo::Injected(id));
     tasks[caller].save_mut().set_send_response_and_length(0, 0);
 
-    Ok(NextTask::Same)
+    // The faulted task is not the caller, so the caller can keep running
+    // unless delivering the fault woke the supervisor. (If the caller _is_ the
+    // supervisor, it wasn't blocked in recv, and we'll get `Other` here.)
+    match hint {
+        NextTask::Specific(i) => Ok(NextTask::Specific(i)),
+        NextTask::Same | NextTask::Other => Ok(NextTask::Same),
+    }
 }
 
 fn read_image_id(
@@ -337,10 +343,10 @@ fn read_task_dump_region(
             // Things are about to get weird.
             //
             // We're being asked to copy-out a portion of the raw Task struct
-            // representing target_task. This struct is (quite deliberately)
-            // _not_ repr(C) or packed, so its layout is essentially undefined,
-            // it will contain padding, etc. This means we can't get a view of
-            // it as bytes using `zerocopy` -- `zerocopy` will refuse such a
+            // representing target_task. This struct is repr(C) (so that the
+            // location of its SavedState is predictable) but it is not packed,
+            // so it will contain padding, etc. This means we can't get a view
+            // of it as bytes using `zerocopy` -- `zerocopy` will refuse such a
             // type as almost certainly a mistake on our part.
             //
             // Usually, it'd be right to do so, but the audience for the dump is
@@ -352,34 +358,42 @@ fn read_task_dump_region(
             // we're going to read only within the `target_task` reference
             // (which also guards us against any accidental out-of-bounds
             // access).
+            //
+            // Because the padding bytes are not guaranteed to be initialized,
+            // we can't view the struct as a `&[u8]`. Instead, we copy the bytes
+            // out through a raw pointer, which doesn't care.
 
-            // Safety: we're going to read (only read!) the bytes of the Task
-            // struct for dumping purposes. Because we derive this authority
-            // from the `&mut` `target_task` we know there are no other aliasing
-            // references to it. Because we shadow `target_task` here, no code
-            // below this can access the original `&mut` until our punning as
-            // bytes leaves scope. This requires unsafe because, in general,
-            // this is a really bad idea, but in this case
-            // - We are casting from a pointer to a type with higher alignment
-            //   (Task) to lower alignment (byte array)
-            // - We are very comfortable with reading arbitrary undefined data
-            //   in padding between fields and the like, because the debugger
-            //   will ignore them.
-            let target_task: &[u8; size_of::<Task>()] =
-                unsafe { core::mem::transmute(target_task) };
-
-            // Now let's grab the requested portion as a sub-slice. This should
-            // succeed (see: the comparisons between base+size and region.size
-            // above).
+            // The requested portion starts this far into the struct. This
+            // can't underflow, and `offset + from.len()` is within the struct
+            // (see: the comparisons between `from` and tcb_base/tcb_end above).
             let offset = from.base_addr() - tcb_base;
-            let end = offset + from.len();
-            let tcb = &target_task[offset..end];
+            let tcb: *const u8 = (target_task as *const Task).cast();
 
             let to = caller_task
                 .try_write(&mut response)
                 .map_err(UserError::Unrecoverable)?;
-            let copy_len = to.len().min(tcb.len());
-            to[..copy_len].copy_from_slice(&tcb[..copy_len]);
+            let copy_len = to.len().min(from.len());
+
+            // Safety: we're going to read (only read!) the bytes of the Task
+            // struct for dumping purposes. This requires unsafe because, in
+            // general, this is a really bad idea, but in this case
+            // - The source pointer is derived from the `&mut` `target_task`, so
+            //   we know there are no other aliasing references to it, and the
+            //   range `offset..offset + copy_len` is in bounds of the Task per
+            //   the checks above.
+            // - The destination is a validated slice of task memory at least
+            //   `copy_len` bytes long, which cannot overlap the kernel's Task.
+            // - `copy_nonoverlapping` is an untyped copy, so we are very
+            //   comfortable with it reading arbitrary undefined data in
+            //   padding between fields and the like, because the debugger
+            //   will ignore them.
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    tcb.add(offset),
+                    to.as_mut_ptr(),
+                    copy_len,
+                );
+            }
             copy_len
         } else {
             //

@@ -519,7 +519,10 @@ impl RxRing {
                 return (true, any_dropped);
             }
 
-            // Otherwise, drop the packet by bumping our index
+            // Otherwise, drop the packet: rewrite to an empty rx descriptor
+            // (owned by DMA), then bump our index
+            let buffer = self.buffers[self.next.get()].0.get();
+            Self::set_descriptor(d, buffer);
             self.incr_next();
 
             any_dropped = true;

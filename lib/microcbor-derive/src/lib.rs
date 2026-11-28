@@ -102,7 +102,7 @@ use syn::{
 ///
 /// ```rust,compile_fail
 /// # use microcbor_derive::*;
-/// #[derive(Encode, EncodeFields)]
+/// #[derive(Encode)]
 /// #[cbor(variant_id = "type")]
 /// enum MyEnum {
 ///     Variant1,
@@ -374,9 +374,26 @@ use syn::{
 /// #[ereport(class = "hw.apollo.undervolt", version = 13)]
 /// #[cbor(variant_id = "k")]
 /// enum Undervolt {
-///     #[rename = "hw.apollo.undervolt.main_bus_b"]
+///     #[cbor(rename = "hw.apollo.undervolt.main_bus_a")]
 ///     MainBusA { volts: f32 },
-///     #[rename = "hw.apollo.undervolt.main_bus_b"]
+///     #[cbor(rename = "hw.apollo.undervolt.main_bus_b")]
+///     MainBusB { volts: f32 },
+/// }
+/// ```
+///
+/// Only the `variant_id` field name is restricted in this way. The variant IDs
+/// themselves are encoded as values rather than as keys, so a variant may be
+/// named (or renamed to) `"k"` or `"v"`:
+///
+/// ```rust
+/// # use microcbor_derive::*;
+/// #[derive(Encode)]
+/// #[ereport(class = "hw.apollo.undervolt", version = 13)]
+/// #[cbor(variant_id = "bus")]
+/// enum Undervolt {
+///     #[cbor(rename = "k")]
+///     MainBusA { volts: f32 },
+///     #[cbor(rename = "v")]
 ///     MainBusB { volts: f32 },
 /// }
 /// ```
@@ -446,7 +463,7 @@ pub fn derive_encode(input: TokenStream) -> TokenStream {
 /// All [the attributes](macro@Encode#helper-attributes) recognized by
 /// `#[derive(Encode)]` may also be placed on the fields of a type that derives
 /// `EncodeFields`.
-#[proc_macro_derive(EncodeFields, attributes(cbor))]
+#[proc_macro_derive(EncodeFields, attributes(cbor, ereport))]
 pub fn derive_encode_fields(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     match gen_encode_fields_impl(input) {
@@ -618,14 +635,18 @@ fn gen_enum_encode_impl(
                     ));
                 }
 
-                let mut field_gen = FieldGenerator::new(FieldType::Unnamed);
-                if let Some(ref field_name) = variant_id_field_name {
-                    field_gen.set_variant_id_name(field_name);
+                if variant_id_field_name.is_some() {
+                    return Err(syn::Error::new_spanned(
+                        fields,
+                        "`#[cbor(variant_id = \"...\")]` may only be used on \
+                         enums with no unnamed (tuple-like) variants",
+                    ));
                 }
+
+                let mut field_gen = FieldGenerator::new(FieldType::Unnamed);
                 for field in &fields.unnamed {
                     field_gen.add_field(field)?;
                 }
-                field_gen.gen_variant_id_if_needed(variant_name, rename)?;
                 let FieldGenerator {
                     field_patterns,
                     field_len_exprs,
@@ -1117,7 +1138,7 @@ impl<'v> FieldGenerator<'v> {
         });
 
         if let Some(ref ereport_fields) = self.ereport_fields {
-            ereport_fields.check_collision_with(&variant_id)?;
+            ereport_fields.check_collision_with(field_name)?;
         }
         self.field_len_exprs.push(quote! {
             len += ::microcbor::str_cbor_len(#field_name);
@@ -1477,8 +1498,10 @@ impl EreportFields {
         } else {
             Err(syn::Error::new_spanned(
                 attr,
-                "`#[{EREPORT_HELPER_ATTR}(...)]` requires both `{CLASS}` \
-                 and `{VERSION}` attributes",
+                format!(
+                    "`#[{EREPORT_HELPER_ATTR}(...)]` requires both `{CLASS}` \
+                     and `{VERSION}` attributes"
+                ),
             ))
         }
     }

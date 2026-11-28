@@ -407,6 +407,10 @@ impl ServerImpl {
             if self.no_pcie_count >= NO_PCIE_LIMIT {
                 // We have failed to establish a link, resequence.
                 ringbuf_entry!(Trace::TofinoResequence);
+                // Start over, so that the next attempt (be it a retry of a
+                // failure below or the next time we are in A0) gets the full
+                // grace period.
+                self.no_pcie_count = 0;
                 self.tofino.power_down()?;
                 self.tofino.power_up()?;
                 // The current intention is to only do this once.
@@ -883,7 +887,10 @@ impl NotificationHandler for ServerImpl {
             }
             // If we're not in A0, make sure next time we go into A0 we will attempt to
             // resequence if necessary.
-            _ => self.resequenced = false,
+            _ => {
+                self.resequenced = false;
+                self.no_pcie_count = 0;
+            }
         }
 
         let finish = sys_get_timer().now;

@@ -58,8 +58,14 @@ impl Marshal<[u8; 4]> for I2cMessage {
             self.1 as u8,
             self.2.0,
             match self.3 {
+                //
+                // The top bit denotes the presence of a mux and segment; the
+                // mux (1 through 5) is in the next three bits and the segment
+                // is in the low nibble.  Segments are numbered 1 through 16,
+                // so the segment is encoded zero-based to fit in four bits.
+                //
                 Some((mux, seg)) => {
-                    0b1000_0000 | ((mux as u8) << 4) | (seg as u8)
+                    0b1000_0000 | ((mux as u8) << 4) | (seg as u8 - 1)
                 }
                 None => 0,
             },
@@ -76,7 +82,7 @@ impl Marshal<[u8; 4]> for I2cMessage {
                 Some((
                     Mux::from_u8((val[3] & 0b0111_0000) >> 4)
                         .ok_or(ResponseCode::BadMux)?,
-                    Segment::from_u8(val[3] & 0b0000_1111)
+                    Segment::from_u8((val[3] & 0b0000_1111) + 1)
                         .ok_or(ResponseCode::BadSegment)?,
                 ))
             },

@@ -287,6 +287,16 @@ impl idl::InOrderSequencerImpl for ServerImpl {
         // PERST is an active low assertion, so deassertion sets the register
         if !assert {
             value |= Reg::PCIE_CTRL::FPGA_PERST_CONTROL;
+        } else {
+            // Assertion clears the register; do so before (re)setting the
+            // override, as a previous deassertion may have left it set.
+            self.fpga_user
+                .write(
+                    WriteOp::BitClear,
+                    Addr::PCIE_CTRL,
+                    Reg::PCIE_CTRL::FPGA_PERST_CONTROL,
+                )
+                .map_err(MinibarSeqError::from)?;
         }
         self.fpga_user
             .write(WriteOp::BitSet, Addr::PCIE_CTRL, value)
@@ -320,7 +330,6 @@ impl NotificationHandler for ServerImpl {
             return;
         }
         let start = sys_get_timer().now;
-        let finish = sys_get_timer().now;
 
         // check for sled power problems (e.g., power good lost or a fault)
         let byte: Result<u8, FpgaError> = self.fpga_user.read(Addr::VBUS_SLED);
@@ -364,6 +373,8 @@ impl NotificationHandler for ServerImpl {
             }
             Err(e) => ringbuf_entry!(Trace::FpgaReadError(e)),
         }
+
+        let finish = sys_get_timer().now;
 
         // We now know when we were notified and when any work was completed.
         // Note that the assumption here is that `start` < `finish` and that

@@ -43,14 +43,15 @@ mod tests {
     #[test]
     fn test_shared_wrapper() {
         let shared_wrapper = SharedWrapper::new();
-        shared_wrapper.set_state(42);
-        let digest = shared_wrapper.get_digest_mut();
+        shared_wrapper.set_state(State::Done);
+        let mut digest = [0u8; DIGEST_SIZE];
         digest[0] = 1;
+        shared_wrapper.set_digest(&digest);
 
-        unsafe {
-            assert_eq!((*shared_wrapper.shared.get()).state, 42);
-            assert_eq!((*shared_wrapper.shared.get()).digest[0], 1);
-        }
+        // `Shared` is packed, so copy it out rather than borrowing its fields.
+        let shared = unsafe { *shared_wrapper.shared.get() };
+        assert_eq!({ shared.state }, State::Done as u32);
+        assert_eq!(shared.digest, digest);
     }
 }
 

@@ -228,11 +228,13 @@ impl MgsHandler {
         &mut self,
         client: UartClient,
     ) -> Result<(), ControlPlaneAgentError> {
-        // Refuse to switch to humility if MGS is currently attached.
-        if client == UartClient::Humility
-            && self.attached_serial_console_mgs.is_some()
-        {
-            return Err(ControlPlaneAgentError::MgsAttachedToUart);
+        // Refuse to switch to humility if MGS is currently attached (and
+        // hasn't gone stale).
+        if client == UartClient::Humility {
+            self.detach_serial_console_if_stale();
+            if self.attached_serial_console_mgs.is_some() {
+                return Err(ControlPlaneAgentError::MgsAttachedToUart);
+            }
         }
 
         self.usart.set_client(client);
@@ -254,6 +256,22 @@ impl MgsHandler {
 
         self.usart.should_flush_to_mgs()
             || self.host_phase2.wants_to_send_packet()
+    }
+
+    /// If we have an attached MGS serial console client that we think has
+    /// disappeared (i.e., we haven't heard from it in more than
+    /// `SERIAL_CONSOLE_IDLE_TIMEOUT`), detach it.
+    fn detach_serial_console_if_stale(&mut self) {
+        if let Some(attached) = &self.attached_serial_console_mgs {
+            let client_age_ms = sys_get_timer()
+                .now
+                .saturating_sub(attached.last_keepalive_received);
+            if Duration::from_millis(client_age_ms)
+                > SERIAL_CONSOLE_IDLE_TIMEOUT
+            {
+                self.attached_serial_console_mgs = None;
+            }
+        }
     }
 
     fn next_message_id(&mut self) -> u32 {
@@ -282,21 +300,9 @@ impl MgsHandler {
         }
 
         // Do we have an attached MGS instance that hasn't gone stale?
+        self.detach_serial_console_if_stale();
         let sender = match &self.attached_serial_console_mgs {
-            Some(attached) => {
-                // Check whether we think this client has disappeared
-                let client_age_ms = sys_get_timer()
-                    .now
-                    .saturating_sub(attached.last_keepalive_received);
-                if Duration::from_millis(client_age_ms)
-                    > SERIAL_CONSOLE_IDLE_TIMEOUT
-                {
-                    self.usart.clear_rx_data();
-                    self.attached_serial_console_mgs = None;
-                    return None;
-                }
-                attached.sender
-            }
+            Some(attached) => attached.sender,
             None => {
                 // Discard any buffered data and reset any usart-related timers.
                 self.usart.clear_rx_data();
@@ -786,6 +792,9 @@ impl SpHandler for MgsHandler {
             return Err(SpError::RequestUnsupportedForComponent);
         }
 
+        // A previously-attached client that has gone stale doesn't block a
+        // new attach.
+        self.detach_serial_console_if_stale();
         if self.attached_serial_console_mgs.is_some() {
             return Err(SpError::SerialConsoleAlreadyAttached);
         }
@@ -847,7 +856,10 @@ impl SpHandler for MgsHandler {
         let can_recv =
             usize::min(self.usart.tx_buffer_remaining_capacity(), data.len());
         self.usart.tx_buffer_append(&data[..can_recv]);
-        self.serial_console_write_offset = offset + can_recv as u64;
+        // `offset` comes straight from MGS; saturate instead of panicking if
+        // it's bogus.
+        self.serial_console_write_offset =
+            offset.saturating_add(can_recv as u64);
         Ok(self.serial_console_write_offset)
     }
 

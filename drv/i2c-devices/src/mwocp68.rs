@@ -40,15 +40,14 @@ impl Mwocp68 {
         }
     }
 
-    fn set_rail(&self) -> Result<(), Error> {
-        let page = PAGE::CommandData(self.index);
-        pmbus_write!(self.device, PAGE, page)
-    }
-
     pub fn read_mode(&self) -> Result<pmbus::VOutModeCommandData, Error> {
         Ok(match self.mode.get() {
             None => {
-                let mode = pmbus_read!(self.device, commands::VOUT_MODE)?;
+                let mode = pmbus_rail_read!(
+                    self.device,
+                    self.index,
+                    commands::VOUT_MODE
+                )?;
                 self.mode.set(Some(mode));
                 mode
             }
@@ -108,7 +107,11 @@ impl Mwocp68 {
         let mut data = [0; task_power_api::MAX_BLOCK_LEN];
         let len = self
             .device
-            .read_block(cmd, &mut data[..len])
+            .write_read_block(
+                cmd,
+                &[PAGE::CommandData::code(), self.index],
+                &mut data[..len],
+            )
             .map_err(|code| Error::BadRead { cmd, code })?;
         Ok(PmbusValue::Block {
             data,
@@ -122,85 +125,112 @@ impl Mwocp68 {
     ) -> Result<PmbusValue, Error> {
         use task_power_api::Operation;
 
-        self.set_rail()?;
-
         let val = match op {
             Operation::FanConfig1_2 => {
                 let (val, width) =
-                    pmbus_read!(self.device, FAN_CONFIG_1_2)?.raw();
+                    pmbus_rail_read!(self.device, self.index, FAN_CONFIG_1_2)?
+                        .raw();
                 assert_eq!(width.0, 8);
                 PmbusValue::Raw8(val as u8)
             }
             Operation::FanCommand1 => PmbusValue::from(
-                pmbus_read!(self.device, FAN_COMMAND_1)?.get()?,
+                pmbus_rail_read!(self.device, self.index, FAN_COMMAND_1)?
+                    .get()?,
             ),
             Operation::FanCommand2 => PmbusValue::from(
-                pmbus_read!(self.device, FAN_COMMAND_1)?.get()?,
+                pmbus_rail_read!(self.device, self.index, FAN_COMMAND_2)?
+                    .get()?,
             ),
             Operation::IoutOcFaultLimit => PmbusValue::from(
-                pmbus_read!(self.device, IOUT_OC_FAULT_LIMIT)?.get()?,
+                pmbus_rail_read!(self.device, self.index, IOUT_OC_FAULT_LIMIT)?
+                    .get()?,
             ),
             Operation::IoutOcWarnLimit => PmbusValue::from(
-                pmbus_read!(self.device, IOUT_OC_WARN_LIMIT)?.get()?,
+                pmbus_rail_read!(self.device, self.index, IOUT_OC_WARN_LIMIT)?
+                    .get()?,
             ),
             Operation::OtWarnLimit => PmbusValue::from(
-                pmbus_read!(self.device, OT_WARN_LIMIT)?.get()?,
+                pmbus_rail_read!(self.device, self.index, OT_WARN_LIMIT)?
+                    .get()?,
             ),
             Operation::IinOcWarnLimit => PmbusValue::from(
-                pmbus_read!(self.device, IIN_OC_WARN_LIMIT)?.get()?,
+                pmbus_rail_read!(self.device, self.index, IIN_OC_WARN_LIMIT)?
+                    .get()?,
             ),
             Operation::PoutOpWarnLimit => PmbusValue::from(
-                pmbus_read!(self.device, POUT_OP_WARN_LIMIT)?.get()?,
+                pmbus_rail_read!(self.device, self.index, POUT_OP_WARN_LIMIT)?
+                    .get()?,
             ),
             Operation::PinOpWarnLimit => PmbusValue::from(
-                pmbus_read!(self.device, PIN_OP_WARN_LIMIT)?.get()?,
+                pmbus_rail_read!(self.device, self.index, PIN_OP_WARN_LIMIT)?
+                    .get()?,
             ),
             Operation::StatusByte => {
-                let (val, width) = pmbus_read!(self.device, STATUS_BYTE)?.raw();
+                let (val, width) =
+                    pmbus_rail_read!(self.device, self.index, STATUS_BYTE)?
+                        .raw();
                 assert_eq!(width.0, 8);
                 PmbusValue::Raw8(val as u8)
             }
             Operation::StatusWord => {
-                let (val, width) = pmbus_read!(self.device, STATUS_WORD)?.raw();
+                let (val, width) =
+                    pmbus_rail_read!(self.device, self.index, STATUS_WORD)?
+                        .raw();
                 assert_eq!(width.0, 16);
                 PmbusValue::Raw16(val as u16)
             }
             Operation::StatusVout => {
-                let (val, width) = pmbus_read!(self.device, STATUS_VOUT)?.raw();
+                let (val, width) =
+                    pmbus_rail_read!(self.device, self.index, STATUS_VOUT)?
+                        .raw();
                 assert_eq!(width.0, 8);
                 PmbusValue::Raw8(val as u8)
             }
             Operation::StatusIout => {
-                let (val, width) = pmbus_read!(self.device, STATUS_IOUT)?.raw();
+                let (val, width) =
+                    pmbus_rail_read!(self.device, self.index, STATUS_IOUT)?
+                        .raw();
                 assert_eq!(width.0, 8);
                 PmbusValue::Raw8(val as u8)
             }
             Operation::StatusInput => {
                 let (val, width) =
-                    pmbus_read!(self.device, STATUS_INPUT)?.raw();
+                    pmbus_rail_read!(self.device, self.index, STATUS_INPUT)?
+                        .raw();
                 assert_eq!(width.0, 8);
                 PmbusValue::Raw8(val as u8)
             }
             Operation::StatusTemperature => {
-                let (val, width) =
-                    pmbus_read!(self.device, STATUS_TEMPERATURE)?.raw();
+                let (val, width) = pmbus_rail_read!(
+                    self.device,
+                    self.index,
+                    STATUS_TEMPERATURE
+                )?
+                .raw();
                 assert_eq!(width.0, 8);
                 PmbusValue::Raw8(val as u8)
             }
             Operation::StatusCml => {
-                let (val, width) = pmbus_read!(self.device, STATUS_CML)?.raw();
+                let (val, width) =
+                    pmbus_rail_read!(self.device, self.index, STATUS_CML)?
+                        .raw();
                 assert_eq!(width.0, 8);
                 PmbusValue::Raw8(val as u8)
             }
             Operation::StatusMfrSpecific => {
-                let (val, width) =
-                    pmbus_read!(self.device, STATUS_MFR_SPECIFIC)?.raw();
+                let (val, width) = pmbus_rail_read!(
+                    self.device,
+                    self.index,
+                    STATUS_MFR_SPECIFIC
+                )?
+                .raw();
                 assert_eq!(width.0, 8);
                 PmbusValue::Raw8(val as u8)
             }
             Operation::StatusFans1_2 => {
                 let (val, width) =
-                    pmbus_read!(self.device, STATUS_FANS_1_2)?.raw();
+                    pmbus_rail_read!(self.device, self.index, STATUS_FANS_1_2)?
+                        .raw();
                 assert_eq!(width.0, 8);
                 PmbusValue::Raw8(val as u8)
             }
@@ -210,47 +240,55 @@ impl Mwocp68 {
             Operation::ReadEout => {
                 self.read_block::<6>(CommandCode::READ_EOUT)?
             }
-            Operation::ReadVin => {
-                PmbusValue::from(pmbus_read!(self.device, READ_VIN)?.get()?)
-            }
-            Operation::ReadIin => {
-                PmbusValue::from(pmbus_read!(self.device, READ_IIN)?.get()?)
-            }
+            Operation::ReadVin => PmbusValue::from(
+                pmbus_rail_read!(self.device, self.index, READ_VIN)?.get()?,
+            ),
+            Operation::ReadIin => PmbusValue::from(
+                pmbus_rail_read!(self.device, self.index, READ_IIN)?.get()?,
+            ),
             Operation::ReadVcap => {
-                let vcap = pmbus_read!(self.device, READ_VCAP)?;
+                let vcap =
+                    pmbus_rail_read!(self.device, self.index, READ_VCAP)?;
                 PmbusValue::from(vcap.get(self.read_mode()?)?)
             }
             Operation::ReadVout => {
-                let vout = pmbus_read!(self.device, READ_VOUT)?;
+                let vout =
+                    pmbus_rail_read!(self.device, self.index, READ_VOUT)?;
                 PmbusValue::from(vout.get(self.read_mode()?)?)
             }
-            Operation::ReadIout => {
-                PmbusValue::from(pmbus_read!(self.device, READ_IOUT)?.get()?)
-            }
+            Operation::ReadIout => PmbusValue::from(
+                pmbus_rail_read!(self.device, self.index, READ_IOUT)?.get()?,
+            ),
             Operation::ReadTemperature1 => PmbusValue::from(
-                pmbus_read!(self.device, READ_TEMPERATURE_1)?.get()?,
+                pmbus_rail_read!(self.device, self.index, READ_TEMPERATURE_1)?
+                    .get()?,
             ),
             Operation::ReadTemperature2 => PmbusValue::from(
-                pmbus_read!(self.device, READ_TEMPERATURE_2)?.get()?,
+                pmbus_rail_read!(self.device, self.index, READ_TEMPERATURE_2)?
+                    .get()?,
             ),
             Operation::ReadTemperature3 => PmbusValue::from(
-                pmbus_read!(self.device, READ_TEMPERATURE_3)?.get()?,
+                pmbus_rail_read!(self.device, self.index, READ_TEMPERATURE_3)?
+                    .get()?,
             ),
             Operation::ReadFanSpeed1 => PmbusValue::from(
-                pmbus_read!(self.device, READ_FAN_SPEED_1)?.get()?,
+                pmbus_rail_read!(self.device, self.index, READ_FAN_SPEED_1)?
+                    .get()?,
             ),
             Operation::ReadFanSpeed2 => PmbusValue::from(
-                pmbus_read!(self.device, READ_FAN_SPEED_2)?.get()?,
+                pmbus_rail_read!(self.device, self.index, READ_FAN_SPEED_2)?
+                    .get()?,
             ),
-            Operation::ReadPout => {
-                PmbusValue::from(pmbus_read!(self.device, READ_POUT)?.get()?)
-            }
-            Operation::ReadPin => {
-                PmbusValue::from(pmbus_read!(self.device, READ_PIN)?.get()?)
-            }
+            Operation::ReadPout => PmbusValue::from(
+                pmbus_rail_read!(self.device, self.index, READ_POUT)?.get()?,
+            ),
+            Operation::ReadPin => PmbusValue::from(
+                pmbus_rail_read!(self.device, self.index, READ_PIN)?.get()?,
+            ),
             Operation::PmbusRevision => {
                 let (val, width) =
-                    pmbus_read!(self.device, PMBUS_REVISION)?.raw();
+                    pmbus_rail_read!(self.device, self.index, PMBUS_REVISION)?
+                        .raw();
                 assert_eq!(width.0, 8);
                 PmbusValue::Raw8(val as u8)
             }
@@ -270,52 +308,66 @@ impl Mwocp68 {
             Operation::MfrSerial => {
                 self.read_block::<12>(CommandCode::MFR_SERIAL)?
             }
-            Operation::MfrVinMin => {
-                PmbusValue::from(pmbus_read!(self.device, MFR_VIN_MIN)?.get()?)
-            }
-            Operation::MfrVinMax => {
-                PmbusValue::from(pmbus_read!(self.device, MFR_VIN_MAX)?.get()?)
-            }
-            Operation::MfrIinMax => {
-                PmbusValue::from(pmbus_read!(self.device, MFR_IIN_MAX)?.get()?)
-            }
-            Operation::MfrPinMax => {
-                PmbusValue::from(pmbus_read!(self.device, MFR_PIN_MAX)?.get()?)
-            }
+            Operation::MfrVinMin => PmbusValue::from(
+                pmbus_rail_read!(self.device, self.index, MFR_VIN_MIN)?
+                    .get()?,
+            ),
+            Operation::MfrVinMax => PmbusValue::from(
+                pmbus_rail_read!(self.device, self.index, MFR_VIN_MAX)?
+                    .get()?,
+            ),
+            Operation::MfrIinMax => PmbusValue::from(
+                pmbus_rail_read!(self.device, self.index, MFR_IIN_MAX)?
+                    .get()?,
+            ),
+            Operation::MfrPinMax => PmbusValue::from(
+                pmbus_rail_read!(self.device, self.index, MFR_PIN_MAX)?
+                    .get()?,
+            ),
             Operation::MfrVoutMin => {
-                let vout = pmbus_read!(self.device, MFR_VOUT_MIN)?;
+                let vout =
+                    pmbus_rail_read!(self.device, self.index, MFR_VOUT_MIN)?;
                 PmbusValue::from(vout.get(self.read_mode()?)?)
             }
             Operation::MfrVoutMax => {
-                let vout = pmbus_read!(self.device, MFR_VOUT_MAX)?;
+                let vout =
+                    pmbus_rail_read!(self.device, self.index, MFR_VOUT_MAX)?;
                 PmbusValue::from(vout.get(self.read_mode()?)?)
             }
-            Operation::MfrIoutMax => {
-                PmbusValue::from(pmbus_read!(self.device, MFR_IOUT_MAX)?.get()?)
-            }
-            Operation::MfrPoutMax => {
-                PmbusValue::from(pmbus_read!(self.device, MFR_POUT_MAX)?.get()?)
-            }
+            Operation::MfrIoutMax => PmbusValue::from(
+                pmbus_rail_read!(self.device, self.index, MFR_IOUT_MAX)?
+                    .get()?,
+            ),
+            Operation::MfrPoutMax => PmbusValue::from(
+                pmbus_rail_read!(self.device, self.index, MFR_POUT_MAX)?
+                    .get()?,
+            ),
             Operation::MfrTambientMax => PmbusValue::from(
-                pmbus_read!(self.device, MFR_TAMBIENT_MAX)?.get()?,
+                pmbus_rail_read!(self.device, self.index, MFR_TAMBIENT_MAX)?
+                    .get()?,
             ),
             Operation::MfrTambientMin => PmbusValue::from(
-                pmbus_read!(self.device, MFR_TAMBIENT_MIN)?.get()?,
+                pmbus_rail_read!(self.device, self.index, MFR_TAMBIENT_MIN)?
+                    .get()?,
             ),
             Operation::MfrEfficiencyHl => {
                 self.read_block::<14>(CommandCode::MFR_EFFICIENCY_HL)?
             }
             Operation::MfrMaxTemp1 => PmbusValue::from(
-                pmbus_read!(self.device, MFR_MAX_TEMP_1)?.get()?,
+                pmbus_rail_read!(self.device, self.index, MFR_MAX_TEMP_1)?
+                    .get()?,
             ),
             Operation::MfrMaxTemp2 => PmbusValue::from(
-                pmbus_read!(self.device, MFR_MAX_TEMP_2)?.get()?,
+                pmbus_rail_read!(self.device, self.index, MFR_MAX_TEMP_2)?
+                    .get()?,
             ),
             Operation::MfrMaxTemp3 => PmbusValue::from(
-                pmbus_read!(self.device, MFR_MAX_TEMP_3)?.get()?,
+                pmbus_rail_read!(self.device, self.index, MFR_MAX_TEMP_3)?
+                    .get()?,
             ),
             Operation::Operation => {
-                let (val, width) = pmbus_read!(self.device, OPERATION)?.raw();
+                let (val, width) =
+                    pmbus_rail_read!(self.device, self.index, OPERATION)?.raw();
                 assert_eq!(width.0, 8);
                 PmbusValue::Raw8(val as u8)
             }
@@ -667,32 +719,28 @@ impl Validate<Error> for Mwocp68 {
 
 impl VoltageSensor<Error> for Mwocp68 {
     fn read_vout(&self) -> Result<Volts, Error> {
-        self.set_rail()?;
-        let vout = pmbus_read!(self.device, READ_VOUT)?;
+        let vout = pmbus_rail_read!(self.device, self.index, READ_VOUT)?;
         Ok(Volts(vout.get(self.read_mode()?)?.0))
     }
 }
 
 impl CurrentSensor<Error> for Mwocp68 {
     fn read_iout(&self) -> Result<Amperes, Error> {
-        self.set_rail()?;
-        let iout = pmbus_read!(self.device, READ_IOUT)?;
+        let iout = pmbus_rail_read!(self.device, self.index, READ_IOUT)?;
         Ok(Amperes(iout.get()?.0))
     }
 }
 
 impl InputVoltageSensor<Error> for Mwocp68 {
     fn read_vin(&self) -> Result<Volts, Error> {
-        self.set_rail()?;
-        let vin = pmbus_read!(self.device, READ_VIN)?;
+        let vin = pmbus_rail_read!(self.device, self.index, READ_VIN)?;
         Ok(Volts(vin.get()?.0))
     }
 }
 
 impl InputCurrentSensor<Error> for Mwocp68 {
     fn read_iin(&self) -> Result<Amperes, Error> {
-        self.set_rail()?;
-        let iin = pmbus_read!(self.device, READ_IIN)?;
+        let iin = pmbus_rail_read!(self.device, self.index, READ_IIN)?;
         Ok(Amperes(iin.get()?.0))
     }
 }

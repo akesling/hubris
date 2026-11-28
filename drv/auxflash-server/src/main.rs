@@ -379,7 +379,10 @@ impl idl::InOrderAuxFlashImpl for ServerImpl {
         }
         if !(offset as usize).is_multiple_of(PAGE_SIZE_BYTES) {
             return Err(AuxFlashError::UnalignedAddress.into());
-        } else if offset as usize + data.len() > SLOT_SIZE {
+        } else if (offset as usize)
+            .checked_add(data.len())
+            .is_none_or(|end| end > SLOT_SIZE)
+        {
             return Err(AuxFlashError::AddressOverflow.into());
         }
         let mem_start = (slot as usize * SLOT_SIZE) + offset as usize;
@@ -418,7 +421,10 @@ impl idl::InOrderAuxFlashImpl for ServerImpl {
         if slot >= SLOT_COUNT {
             return Err(AuxFlashError::InvalidSlot.into());
         }
-        if offset as usize + dest.len() > SLOT_SIZE {
+        if (offset as usize)
+            .checked_add(dest.len())
+            .is_none_or(|end| end > SLOT_SIZE)
+        {
             return Err(AuxFlashError::AddressOverflow.into());
         }
 

@@ -81,9 +81,12 @@ impl<const DIMM_COUNT: usize, const DATA_SIZE: usize> SpdStore
         if index as usize >= DIMM_COUNT {
             return Err(ClientError::BadMessageContents.fail());
         }
-        if offset + data.len() > DATA_SIZE {
-            return Err(ClientError::BadMessageContents.fail());
-        }
+        // `offset` comes straight from the client, so the addition must not be
+        // allowed to overflow.
+        let end = offset
+            .checked_add(data.len())
+            .filter(|&end| end <= DATA_SIZE)
+            .ok_or(ClientError::BadMessageContents.fail())?;
 
         // `index` is implicitly in range due to our check in `addr` above;
         // double-check that the compiler realizes it and ellides this panic
@@ -92,7 +95,7 @@ impl<const DIMM_COUNT: usize, const DATA_SIZE: usize> SpdStore
 
         data.read_range(
             0..data.len(),
-            &mut self.spd_data[usize::from(index)][offset..offset + data.len()],
+            &mut self.spd_data[usize::from(index)][offset..end],
         )
         .map_err(|()| RequestError::went_away())?;
         Ok(())

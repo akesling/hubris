@@ -292,12 +292,13 @@ impl FlashDriver {
         self.wait_flash_busy(Trace::SectorEraseBusy);
     }
 
-    /// Returns true if the full 64KB sector is erased
-    /// (all bits are set to `1`)
+    /// Returns true if the full 64KB sector containing the given address is
+    /// erased (all bits are set to `1`)
     fn flash_is_sector_erased(&mut self, addr: FlashAddr) -> bool {
+        let base = addr.0 & !(SECTOR_SIZE_BYTES - 1);
         let cnt = SECTOR_SIZE_BYTES / (PAGE_SIZE_BYTES as u32);
         for i in 0..cnt {
-            let addr = addr.0 + i * (PAGE_SIZE_BYTES as u32);
+            let addr = base + i * (PAGE_SIZE_BYTES as u32);
             self.clear_fifos();
             self.drv.data_bytes.set_count(PAGE_SIZE_BYTES as u16);
             self.drv.addr.set_addr(addr);
@@ -332,6 +333,7 @@ impl FlashDriver {
         offset: FlashAddr,
         dest: &mut dyn idol_runtime::BufWriter<'_>,
     ) -> Result<(), ()> {
+        let mut addr = offset.0;
         loop {
             let len = dest.remaining_size().min(PAGE_SIZE_BYTES);
             if len == 0 {
@@ -339,7 +341,7 @@ impl FlashDriver {
             }
             self.clear_fifos();
             self.drv.data_bytes.set_count(len as u16);
-            self.drv.addr.set_addr(offset.0);
+            self.drv.addr.set_addr(addr);
             self.drv.dummy_cycles.set_count(8);
             self.drv.instr.set_opcode(instr::FAST_READ_QUAD_OUTPUT_4B);
             for i in 0..len.div_ceil(4) {
@@ -352,6 +354,7 @@ impl FlashDriver {
                     }
                 }
             }
+            addr += len as u32;
         }
         Ok(())
     }

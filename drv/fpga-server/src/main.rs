@@ -211,7 +211,9 @@ struct ServerImpl<'a, Device: Fpga<'a> + FpgaUserDesign> {
     lock_holder: Option<LockState>,
     devices: &'a [Device],
     buffer: [u8; 128],
-    bitstream_loader: Option<BitstreamLoader<'a, Device>>,
+    /// The bitstream load in progress, if any, and the index of the device
+    /// being loaded.
+    bitstream_loader: Option<(u8, BitstreamLoader<'a, Device>)>,
 }
 
 /// This UserDesignLock is used to ensure atomic read/write operations to the
@@ -344,9 +346,17 @@ impl<'a, Device: Fpga<'a> + FpgaUserDesign> idl::InOrderFpgaImpl
         msg: &RecvMessage,
         device_index: u8,
     ) -> Result<(), RequestError> {
-        self.check_lock_and_get_device(msg.sender, device_index)?
-            .reset_device()
-            .map_err(Into::into)
+        let device =
+            self.check_lock_and_get_device(msg.sender, device_index)?;
+
+        // Resetting the device abandons any bitstream load in progress on it
+        // (this is how clients cancel a load). Drop the loader, releasing its
+        // lock on the configuration port, so that a new load can be started.
+        if matches!(self.bitstream_loader, Some((i, _)) if i == device_index) {
+            self.bitstream_loader = None;
+        }
+
+        device.reset_device().map_err(Into::into)
     }
 
     fn device_state(
@@ -413,7 +423,7 @@ impl<'a, Device: Fpga<'a> + FpgaUserDesign> idl::InOrderFpgaImpl
         let device =
             self.check_lock_and_get_device(msg.sender, device_index)?;
 
-        self.bitstream_loader = Some(match bitstream_type {
+        let loader = match bitstream_type {
             BitstreamType::Uncompressed => {
                 BitstreamLoader::Uncompressed(device.start_bitstream_load()?, 0)
             }
@@ -422,7 +432,8 @@ impl<'a, Device: Fpga<'a> + FpgaUserDesign> idl::InOrderFpgaImpl
                 device.start_bitstream_load()?,
                 0,
             ),
-        });
+        };
+        self.bitstream_loader = Some((device_index, loader));
 
         ringbuf_entry!(Trace::StartBitstreamLoad(device_index, bitstream_type));
         Ok(())
@@ -440,11 +451,14 @@ impl<'a, Device: Fpga<'a> + FpgaUserDesign> idl::InOrderFpgaImpl
 
         match &mut self.bitstream_loader {
             None => return Err(RequestError::Runtime(FpgaError::InvalidState)),
-            Some(BitstreamLoader::Uncompressed(bitstream, len)) => {
+            Some((_, BitstreamLoader::Uncompressed(bitstream, len))) => {
                 bitstream.continue_load(chunk)?;
                 *len += chunk.len();
             }
-            Some(BitstreamLoader::Compressed(decompressor, bitstream, len)) => {
+            Some((
+                _,
+                BitstreamLoader::Compressed(decompressor, bitstream, len),
+            )) => {
                 let mut decompress_buffer = [0; 512];
 
                 while !chunk.is_empty() {
@@ -474,19 +488,20 @@ impl<'a, Device: Fpga<'a> + FpgaUserDesign> idl::InOrderFpgaImpl
         &mut self,
         _: &RecvMessage,
     ) -> Result<(), RequestError> {
-        match &mut self.bitstream_loader {
+        // Take the loader, so that it is dropped whether or not the load
+        // finishes successfully; a failed load can then be retried.
+        match self.bitstream_loader.take() {
             None => return Err(RequestError::Runtime(FpgaError::InvalidState)),
-            Some(BitstreamLoader::Uncompressed(bitstream, len)) => {
-                ringbuf_entry!(Trace::FinishBitstreamLoad(*len));
+            Some((_, BitstreamLoader::Uncompressed(mut bitstream, len))) => {
+                ringbuf_entry!(Trace::FinishBitstreamLoad(len));
                 bitstream.finish_load()?;
             }
-            Some(BitstreamLoader::Compressed(_, bitstream, len)) => {
-                ringbuf_entry!(Trace::FinishBitstreamLoad(*len));
+            Some((_, BitstreamLoader::Compressed(_, mut bitstream, len))) => {
+                ringbuf_entry!(Trace::FinishBitstreamLoad(len));
                 bitstream.finish_load()?;
             }
         }
 
-        self.bitstream_loader = None;
         Ok(())
     }
 

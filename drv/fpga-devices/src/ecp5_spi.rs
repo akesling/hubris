@@ -131,7 +131,7 @@ impl<S: SpiServer> Ecp5Driver for Ecp5UsingSpi<S> {
 
 impl<S: SpiServer> FpgaUserDesign for Ecp5UsingSpi<S> {
     fn user_design_enabled(&self) -> Result<bool, FpgaError> {
-        Ok(!self.user_design_reset_n()?)
+        Ok(self.user_design_reset_n()?)
     }
 
     fn set_user_design_enabled(&self, enabled: bool) -> Result<(), FpgaError> {

@@ -282,8 +282,12 @@ where
         rest: &'a [u8],
     ) -> Result<Msg<'a, T, N>, SprotProtocolError> {
         let (body, blob_buf) = hubpack::deserialize::<T>(rest)?;
+        // The body size comes from the peer and may claim more than we were
+        // given.
         let end = Header::MAX_SIZE + header.body_size as usize;
-        let (checksummed_part, tail) = buf.split_at(end);
+        let (checksummed_part, tail) = buf
+            .split_at_checked(end)
+            .ok_or(SprotProtocolError::BadMessageLength)?;
         let computed_crc = CRC16.checksum(checksummed_part);
 
         // The CRC comes after the body, and is not included in header body_len

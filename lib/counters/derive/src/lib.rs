@@ -70,7 +70,7 @@ struct CountGenerator<'input> {
     variant_patterns: Vec<proc_macro2::TokenStream>,
     needed_generics: HashSet<syn::Ident>,
     all_generics: HashSet<syn::Ident>,
-    where_clause_types: HashSet<syn::Type>,
+    where_clause_types: Vec<syn::Type>,
     any_skipped: bool,
 }
 
@@ -88,7 +88,7 @@ impl<'input> CountGenerator<'input> {
                 .map(|p| p.ident.clone())
                 .collect(),
             needed_generics: HashSet::new(),
-            where_clause_types: HashSet::new(),
+            where_clause_types: Vec::new(),
             any_skipped: false,
         }
     }
@@ -106,7 +106,12 @@ impl<'input> CountGenerator<'input> {
             ..
         } = self;
 
-        let generics = &input.generics;
+        let (impl_generics, ty_generics, where_clause) =
+            input.generics.split_for_impl();
+        // The enum's own where-predicates must be repeated on the impl.
+        let enum_predicates = where_clause
+            .map(|clause| clause.predicates.iter().collect::<Vec<_>>())
+            .unwrap_or_default();
 
         // If we skipped any variants, generate a catchall case.
         if any_skipped {
@@ -120,8 +125,15 @@ impl<'input> CountGenerator<'input> {
                 quote! { #ty: counters::Count }
             })
             .collect::<Vec<_>>();
-        // I'm not sure why we have to do this, but quote gets mad if it's not a vec...
-        let needed_generics = needed_generics.iter().collect::<Vec<_>>();
+        // Emit the counter struct's type parameters in the order they are
+        // declared on the enum, so that the generated type is the same in
+        // every build.
+        let needed_generics = input
+            .generics
+            .type_params()
+            .map(|p| &p.ident)
+            .filter(|ident| needed_generics.contains(ident))
+            .collect::<Vec<_>>();
         quote! {
             #[doc = concat!("Total counts for [`", stringify!(#enum_name), "`].")]
             #[allow(nonstandard_style)]
@@ -133,8 +145,11 @@ impl<'input> CountGenerator<'input> {
             }
 
             #[automatically_derived]
-            impl #generics counters::Count for #enum_name #generics
-            where #(#where_clauses, )* {
+            impl #impl_generics counters::Count for #enum_name #ty_generics
+            where
+                #(#enum_predicates, )*
+                #(#where_clauses, )*
+            {
                 type Counters = #counts_ty<#( #needed_generics, )*>;
 
                 // This is intended for use in a static initializer, so the fact that every
@@ -284,7 +299,9 @@ impl<'input> CountGenerator<'input> {
         field_inits.push(quote! {
             #variant_name: <#variant_type as counters::Count>::NEW_COUNTERS
         });
-        where_clause_types.insert(variant_type.clone());
+        if !where_clause_types.contains(variant_type) {
+            where_clause_types.push(variant_type.clone());
+        }
         if let syn::Type::Path(ty_path) = variant_type
             && let Some(ident) = ty_path.path.get_ident()
             && all_generics.contains(ident)

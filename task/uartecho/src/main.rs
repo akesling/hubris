@@ -88,7 +88,7 @@ fn main() -> ! {
                 NeedToTx::FlushLineEnd(mut crnl) => {
                     crnl = &crnl[tx_until_fifo_full(&uart, crnl)..];
                     if !crnl.is_empty() {
-                        need_to_tx = Some(NeedToTx::FlushLineStart(crnl));
+                        need_to_tx = Some(NeedToTx::FlushLineEnd(crnl));
                     }
                     break;
                 }
@@ -112,7 +112,12 @@ fn main() -> ! {
             continue;
         }
 
-        // all tx is done; now pull from the rx fifo
+        // all tx is done, so we no longer want to hear about the tx fifo being
+        // empty (it would otherwise interrupt us continuously once it drains);
+        // this is turned back on below if we find more to send
+        uart.disable_tx_fifo_empty_interrupt();
+
+        // now pull from the rx fifo
         if uart.check_and_clear_rx_overrun() {
             ringbuf_entry!(UartLog::RxOverrun);
         }

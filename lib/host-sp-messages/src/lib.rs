@@ -1192,6 +1192,10 @@ mod tests {
                 },
             ),
             (0x0c, SpToHost::KeySetResult(KeySetResult::Ok)),
+            (0x0d, SpToHost::ApobBegin(ApobBeginResult::Ok)),
+            (0x0e, SpToHost::ApobCommit(ApobCommitResult::Ok)),
+            (0x0f, SpToHost::ApobData(ApobDataResult::Ok)),
+            (0x10, SpToHost::ApobRead(ApobReadResult::Ok)),
         ] {
             let n = hubpack::serialize(&mut buf[..], &variant).unwrap();
             assert!(n >= 1);
@@ -1224,6 +1228,79 @@ mod tests {
             (0x1, KeySetResult::InvalidKey),
             (0x2, KeySetResult::ReadOnlyKey),
             (0x3, KeySetResult::DataTooLong),
+        ] {
+            let n = hubpack::serialize(&mut buf[..], &variant).unwrap();
+            assert!(n <= 1);
+            assert_eq!(expected_cmd, buf[0]);
+        }
+    }
+
+    #[test]
+    fn apob_begin_result_values() {
+        let mut buf = [0; ApobBeginResult::MAX_SIZE];
+
+        for (expected_cmd, variant) in [
+            (0x0, ApobBeginResult::Ok),
+            (0x1, ApobBeginResult::NotImplemented),
+            (0x2, ApobBeginResult::InvalidState),
+            (0x3, ApobBeginResult::InvalidAlgorithm),
+            (0x4, ApobBeginResult::BadHashLength),
+            (0x5, ApobBeginResult::BadDataLength),
+        ] {
+            let n = hubpack::serialize(&mut buf[..], &variant).unwrap();
+            assert!(n <= 1);
+            assert_eq!(expected_cmd, buf[0]);
+        }
+    }
+
+    #[test]
+    fn apob_commit_result_values() {
+        let mut buf = [0; ApobCommitResult::MAX_SIZE];
+
+        for (expected_cmd, variant) in [
+            (0x0, ApobCommitResult::Ok),
+            (0x1, ApobCommitResult::NotImplemented),
+            (0x2, ApobCommitResult::InvalidState),
+            (0x3, ApobCommitResult::ValidationFailed),
+            (0x4, ApobCommitResult::CommitFailed),
+        ] {
+            let n = hubpack::serialize(&mut buf[..], &variant).unwrap();
+            assert!(n <= 1);
+            assert_eq!(expected_cmd, buf[0]);
+        }
+    }
+
+    #[test]
+    fn apob_data_result_values() {
+        let mut buf = [0; ApobDataResult::MAX_SIZE];
+
+        for (expected_cmd, variant) in [
+            (0x0, ApobDataResult::Ok),
+            (0x1, ApobDataResult::NotImplemented),
+            (0x2, ApobDataResult::InvalidState),
+            (0x3, ApobDataResult::InvalidOffset),
+            (0x4, ApobDataResult::InvalidSize),
+            (0x5, ApobDataResult::WriteFailed),
+            (0x6, ApobDataResult::NotErased),
+        ] {
+            let n = hubpack::serialize(&mut buf[..], &variant).unwrap();
+            assert!(n <= 1);
+            assert_eq!(expected_cmd, buf[0]);
+        }
+    }
+
+    #[test]
+    fn apob_read_result_values() {
+        let mut buf = [0; ApobReadResult::MAX_SIZE];
+
+        for (expected_cmd, variant) in [
+            (0x0, ApobReadResult::Ok),
+            (0x1, ApobReadResult::NotImplemented),
+            (0x2, ApobReadResult::InvalidState),
+            (0x3, ApobReadResult::NoValidApob),
+            (0x4, ApobReadResult::InvalidOffset),
+            (0x5, ApobReadResult::InvalidSize),
+            (0x6, ApobReadResult::ReadFailed),
         ] {
             let n = hubpack::serialize(&mut buf[..], &variant).unwrap();
             assert!(n <= 1);

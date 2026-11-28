@@ -180,15 +180,18 @@ impl<S: SpiServer> SequencerFpga<S> {
         let header = CmdHeader { cmd, addr };
         let header = header.as_bytes();
 
-        data[..header.len()].copy_from_slice(header);
-
-        for i in 0..data_in.len() {
-            if i + header.len() < data.len() {
-                data[i + header.len()] = data_in[i];
-            }
+        if data_in.len() > MAX_SPI_CHUNK_SIZE {
+            return Err(spi_api::SpiError::BadTransferSize);
         }
 
-        self.spi.exchange(&data, &mut rval)?;
+        // Only clock out the header and the caller's data: the FPGA
+        // auto-increments its address on every data byte, so any padding
+        // would be written to the registers that follow.
+        let len = header.len() + data_in.len();
+        data[..header.len()].copy_from_slice(header);
+        data[header.len()..len].copy_from_slice(data_in);
+
+        self.spi.exchange(&data[..len], &mut rval[..len])?;
 
         Ok(())
     }

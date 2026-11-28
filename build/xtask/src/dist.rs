@@ -68,6 +68,12 @@ pub const DEFAULT_KERNEL_STACK: u32 = 1024;
 /// interferes with subsequent programming of auxiliary flash.
 const HUBRIS_ARCHIVE_VERSION: u32 = 13;
 
+/// Number of MPU regions available to a task.
+///
+/// This is one less than the kernel's `REGIONS_PER_TASK` (8), because every
+/// task's region table also contains the null region.
+const MAX_TASK_REGIONS: usize = 7;
+
 /// `PackageConfig` contains a bundle of data that's commonly used when
 /// building a full app image, grouped together to avoid passing a bunch
 /// of individual arguments to functions.
@@ -691,25 +697,39 @@ pub fn package(
     // Build a set of requests for the memory allocator
     let mut task_reqs = HashMap::new();
     for (t, sz) in task_sizes {
-        let n = sz.len()
-            + cfg
-                .toml
-                .extern_regions_for(t, &cfg.toml.image_names[0])
-                .unwrap()
-                .len()
-            + cfg.toml.tasks.get(t).unwrap().uses.len()
-            + cfg
-                .toml
-                .caboose
-                .as_ref()
-                .map(|c| c.tasks.contains(&t.to_string()))
-                .unwrap_or(false) as usize;
+        let extern_regions = cfg
+            .toml
+            .extern_regions_for(t, &cfg.toml.image_names[0])
+            .unwrap()
+            .len();
+        let uses = cfg.toml.tasks.get(t).unwrap().uses.len();
+        let caboose = cfg
+            .toml
+            .caboose
+            .as_ref()
+            .map(|c| c.tasks.contains(&t.to_string()))
+            .unwrap_or(false);
+        let n = sz.len() + extern_regions + uses + caboose as usize;
+
+        let Some(spare_regions) = MAX_TASK_REGIONS.checked_sub(n) else {
+            bail!(
+                "task {t} needs {n} MPU regions, but only \
+                 {MAX_TASK_REGIONS} are available: it occupies {} memories \
+                 ({}), and has {} extern regions, {} `uses` peripherals, \
+                 and {} caboose regions",
+                sz.len(),
+                sz.keys().copied().collect::<Vec<_>>().join(", "),
+                extern_regions,
+                uses,
+                caboose as usize,
+            );
+        };
 
         task_reqs.insert(
             t,
             TaskRequest {
                 memory: sz,
-                spare_regions: 7 - n,
+                spare_regions,
             },
         );
     }
@@ -1135,7 +1155,7 @@ fn build_archive(
         - git-rev is the commit it was built from, with optional dirty flag.\n\
         - info/ contains human-readable data like logs.\n\
         - elf/ contains ELF images for all firmware components.\n\
-        - elf/tasks/ contains each task by name.\n\
+        - elf/task/ contains each task by name.\n\
         - elf/kernel is the kernel.\n\
         - img/ contains the final firmware images.\n\
         - debug/ contains OpenOCD and GDB scripts, if available.\n",
@@ -2948,13 +2968,22 @@ pub fn make_kconfig(
                 .notification_mask(notification)
                 .context(format!("when building {name}"))?;
             assert_eq!(mask.count_ones(), 1);
-            irqs.insert(
+            let prev = irqs.insert(
                 irq_num,
                 build_kconfig::InterruptConfig {
                     task_index: i,
                     notification: mask,
                 },
             );
+            if let Some(prev) = prev {
+                let (prev_name, _) =
+                    toml.tasks.get_index(prev.task_index).unwrap();
+                bail!(
+                    "task {name} IRQ {irq_str} (IRQ number {irq_num}) is \
+                     already claimed by task {prev_name}; an interrupt \
+                     cannot be routed to more than one notification"
+                );
+            }
         }
     }
 
@@ -3021,11 +3050,20 @@ fn load_elf(
 
         flash += size;
 
-        // We use this function to re-load an ELF file after we've modified
-        // it. Don't check for overlap if this happens.
-        if !output.contains_key(&addr) {
+        // Empty segments can't overlap anything.  Otherwise, look at the
+        // last non-empty segment that starts before the end of this one; this
+        // catches both segments that start within our range and an earlier
+        // segment that extends into it.
+        if size != 0 {
             let range = addr..addr + size as u32;
-            if let Some(overlap) = output.range(range.clone()).next() {
+            let overlap = output
+                .range(..range.end)
+                .rev()
+                .find(|(_, seg)| !seg.data.is_empty())
+                .filter(|(start, seg)| {
+                    u64::from(**start) + seg.data.len() as u64 > u64::from(addr)
+                });
+            if let Some(overlap) = overlap {
                 if overlap.1.source_file != input {
                     bail!(
                         "{}: address range {:x?} overlaps {:x} \

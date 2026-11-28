@@ -475,8 +475,8 @@ impl VCore {
             }
             faulted |= status.get_output_voltage_fault()
                 != Some(STATUS_WORD::OutputVoltageFault::NoFault);
-            faulted |= status.get_output_voltage_fault()
-                != Some(STATUS_WORD::OutputVoltageFault::NoFault);
+            faulted |= status.get_output_current_fault()
+                != Some(STATUS_WORD::OutputCurrentFault::NoFault);
             faulted |= status.get_other_fault()
                 != Some(STATUS_WORD::OtherFault::NoFault);
             faulted |= status.get_manufacturer_fault()

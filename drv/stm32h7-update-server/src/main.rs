@@ -258,6 +258,28 @@ impl<'a> ServerImpl<'a> {
         ringbuf_entry!(Trace::EraseStart);
 
         self.clear_errors();
+        // EOP and the error flags stay set until they are cleared through
+        // CCR. Clear what earlier operations left behind, so that the wait
+        // below sees the end of this erase and the status reported is that
+        // of this erase.
+        self.flash.bank2().ccr.modify(|_, w| {
+            w.clr_eop()
+                .set_bit()
+                .clr_wrperr()
+                .set_bit()
+                .clr_pgserr()
+                .set_bit()
+                .clr_strberr()
+                .set_bit()
+                .clr_incerr()
+                .set_bit()
+                .clr_operr()
+                .set_bit()
+                .clr_sneccerr()
+                .set_bit()
+                .clr_dbeccerr()
+                .set_bit()
+        });
         // Enable relevant interrupts for completion (or failure) of erasing
         // bank2.
         sys_irq_control(notifications::FLASH_IRQ_MASK, true);
@@ -468,7 +490,15 @@ impl idl::InOrderUpdateImpl for ServerImpl<'_> {
         // Calculate where the image header implies that the image should end
         //
         // This is a one-past-the-end value.
-        let image_end = image_start + header.total_image_len;
+        //
+        // The header is whatever was last written to the bank, so its length
+        // is not trusted. It has to leave room for the word read below.
+        if header.total_image_len < core::mem::size_of::<u32>() as u32 {
+            return Err(CabooseError::MissingCaboose.into());
+        }
+        let image_end = image_start
+            .checked_add(header.total_image_len)
+            .ok_or(CabooseError::MissingCaboose)?;
 
         // Then, check that value against the BANK2 bounds.
         //

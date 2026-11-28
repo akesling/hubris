@@ -247,7 +247,7 @@ pub use static_cell::StaticCell;
 #[macro_export]
 macro_rules! ringbuf {
     ($name:ident, $t:ty, $n:expr, $init:expr, no_dedup $(,)?) => {
-        $crate::ringbuf!($name, $t, $n, $init)
+        $crate::ringbuf!($name, $t, $n, $init);
     };
     ($name:ident, $t:ty, $n:expr, $init:expr $(,)?) => {
         #[allow(dead_code)]
@@ -410,10 +410,10 @@ macro_rules! counted_ringbuf {
 #[macro_export]
 macro_rules! counted_ringbuf {
     ($name:ident, $t:ident, $n:expr, $init:expr, no_dedup $(,)?) => {
-        $crate::ringbuf!($name, $t, $n, $init, no_dedup)
+        $crate::ringbuf!($name, $t, $n, $init, no_dedup);
     };
     ($name:ident, $t:ident, $n:expr, $init:expr $(,)?) => {
-        $crate::ringbuf!($name, $t, $n, $init $(,)?)
+        $crate::ringbuf!($name, $t, $n, $init);
     };
     ($t:ident, $n:expr, $init:expr, no_dedup $(,)?) => {
         $crate::ringbuf!(__RINGBUF, $t, $n, $init, no_dedup);
@@ -431,7 +431,7 @@ macro_rules! counted_ringbuf {
 #[macro_export]
 macro_rules! counted_ringbuf {
     ($name:ident, $t:ident, $n:expr, $init:expr, no_dedup $(,)?) => {
-        $crate::counted_ringbuf!(%name, $t, $n, $init)
+        $crate::counted_ringbuf!($name, $t, $n, $init);
     };
     ($name:ident, $t:ident, $n:expr, $init:expr $(,)?) => {
         #[allow(dead_code)]
@@ -639,10 +639,7 @@ where
     }
 }
 
-impl<T> RecordEntry<T> for ()
-where
-    T: Copy + PartialEq,
-{
+impl<T: Copy> RecordEntry<T> for () {
     fn record_entry(&self, _: u16, _: &T) {}
 }
 

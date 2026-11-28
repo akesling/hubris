@@ -11,7 +11,7 @@
 //!
 //! # Syscall stub implementations
 //!
-//! Each syscall stub consists of two parts: a `Thumb::foo` method, which the
+//! Each syscall stub consists of two parts: an `ArmM::foo` method, which the
 //! crate root's public `sys_foo` function calls, and an internal
 //! `sys_foo_stub` function. This might seem like needless duplication, and in
 //! a way, it is.
@@ -1181,7 +1181,7 @@ fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
         buf: &'static mut [u8; PANIC_MESSAGE_MAX_LEN],
         /// Number of bytes of `buf` that are valid.
         ///
-        /// Invariant: always in the range `0..buf.len()`.
+        /// Invariant: always in the range `0..=buf.len()`.
         pos: usize,
     }
 

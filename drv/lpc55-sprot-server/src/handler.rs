@@ -6,7 +6,7 @@
 #![allow(clippy::result_large_err)]
 
 use crate::Trace;
-use attest_api::Attest;
+use attest_api::{Attest, NONCE_MAX_SIZE, TQ_HASH_SIZE};
 use crc::{CRC_32_CKSUM, Crc};
 use drv_lpc55_update_api::{RotComponent, RotPage, SlotId, Update};
 use drv_sprot_api::{
@@ -578,6 +578,13 @@ impl<'a> Handler {
                         SprotProtocolError::BadMessageLength,
                     ));
                 };
+                // The `attest` client panics if handed a nonce longer than
+                // its lease allows, so that has to be rejected here.
+                if nonce.len() > NONCE_MAX_SIZE {
+                    return Err(SprotError::Protocol(
+                        SprotProtocolError::BadMessageLength,
+                    ));
+                }
 
                 Ok((
                     RspBody::Attest(Ok(AttestRsp::Attest)),
@@ -609,13 +616,22 @@ impl<'a> Handler {
                     }),
                 ))
             }
-            ReqBody::Attest(AttestReq::TqSign { write_size }) => Ok((
-                RspBody::Attest(Ok(AttestRsp::TqSign)),
-                Some(TrailingData::AttestTqSign {
-                    hash: req.blob,
-                    write_size,
-                }),
-            )),
+            ReqBody::Attest(AttestReq::TqSign { write_size }) => {
+                // The `attest` client panics if handed a hash longer than
+                // its lease allows, so that has to be rejected here.
+                if req.blob.len() > TQ_HASH_SIZE {
+                    return Err(SprotError::Protocol(
+                        SprotProtocolError::BadMessageLength,
+                    ));
+                }
+                Ok((
+                    RspBody::Attest(Ok(AttestRsp::TqSign)),
+                    Some(TrailingData::AttestTqSign {
+                        hash: req.blob,
+                        write_size,
+                    }),
+                ))
+            }
             ReqBody::Attest(AttestReq::TqSignLen) => {
                 let rsp = self.attest.tq_sign_len().map(AttestRsp::TqSignLen);
                 Ok((RspBody::Attest(rsp), None))

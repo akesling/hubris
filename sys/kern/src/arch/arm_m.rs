@@ -260,6 +260,9 @@ const INITIAL_PSR: u32 = 1 << 24;
 #[cfg(any(armv7m, armv8m))]
 const INITIAL_FPSCR: u32 = 0;
 
+/// EXC_RETURN value used to enter a task: return into thread mode, on the
+/// process stack, with an extended (FP) exception frame.
+///
 /// EXC_RETURN is used on ARMv8m to return from an exception. This value
 /// differs between secure and non-secure in two important ways:
 /// bit 6 = S = secure or non-secure stack used
@@ -267,7 +270,17 @@ const INITIAL_FPSCR: u32 = 0;
 /// These need to be consistent! The failure mode is a secure fault otherwise.
 /// We currently assume that TrustZone has not been enabled (even on the parts
 /// that support it) (and that bit 6 and bit 0 can always be set).
+#[cfg(any(armv7m, armv8m))]
 const EXC_RETURN_CONST: u32 = 0xFFFFFFED;
+
+/// EXC_RETURN value used to enter a task: return into thread mode, on the
+/// process stack.
+///
+/// ARMv6-M has no FP extension, and so no extended exception frame: bit 4 is
+/// not a frame type selector there, and must be set, since any encoding other
+/// than 0xFFFFFFF1, 0xFFFFFFF9, and 0xFFFFFFFD is reserved.
+#[cfg(armv6m)]
+const EXC_RETURN_CONST: u32 = 0xFFFFFFFD;
 
 /// The ARM-M implementation of the kernel's architecture interface.
 pub struct ArmM;
@@ -320,7 +333,9 @@ impl Arch for ArmM {
         {
             // The stack may span multiple contiguous regions; iterate backwards
             // through the sorted region list until we either hit the front or
-            // find a region which is discontiguous.
+            // find a region which is discontiguous, or which is not ordinary
+            // writable memory. (A task may have, say, a read-only or DMA region
+            // directly below its stack, and that's not our business to fill.)
             let mut okay = true;
             for i in (0..index).rev() {
                 let prev_region = &task.region_table()[i];
@@ -334,12 +349,19 @@ impl Arch for ArmM {
                     break;
                 };
 
-                // If these regions are contiguous, then keep going
-                if prev_region_end == region.base {
+                // If these regions are contiguous, and the previous one is
+                // something `try_write` below would accept, then keep going
+                if prev_region_end == region.base
+                    && prev_region.attributes.contains(RegionAttributes::WRITE)
+                    && !prev_region.attributes.intersects(
+                        RegionAttributes::DEVICE | RegionAttributes::DMA,
+                    )
+                {
                     region = prev_region;
                 } else {
-                    // We have found a discontiguous region, so we can break out
-                    // of the loop (leaving `region` set to its previous value).
+                    // We have found a discontiguous or non-writable region, so
+                    // we can break out of the loop (leaving `region` set to its
+                    // previous value).
                     break;
                 }
             }

@@ -229,8 +229,12 @@ where
 
         let (_eth, bsp) = self.eth_bsp();
         let ksz8463 = bsp.ksz8463();
-        let reg =
-            ksz8463::Register::from_u16(i).ok_or(KszError::BadRegister)?;
+        // The driver only supports 16-bit accesses at even addresses (and
+        // panics otherwise), so reject the byte-wide registers at odd
+        // addresses here.
+        let reg = ksz8463::Register::from_u16(i)
+            .filter(|_| i & 1 == 0)
+            .ok_or(KszError::BadRegister)?;
         let out = ksz8463.read(reg).unwrap_lite();
         Ok(out)
     }
@@ -751,6 +755,18 @@ where
             != msg.sender.index()
         {
             return Err(ClientError::AccessViolation.fail());
+        }
+
+        // smoltcp does not fragment (or length-check) outgoing IPv6 packets,
+        // so a payload that doesn't fit in a single Ethernet TX buffer along
+        // with its headers would panic the netstack when it is dispatched.
+        // Sending one is a precondition violation by the client.
+        const MAX_PAYLOAD_LEN: usize = eth::ring::BUFSZ
+            - smoltcp::wire::ETHERNET_HEADER_LEN
+            - smoltcp::wire::IPV6_HEADER_LEN
+            - smoltcp::wire::UDP_HEADER_LEN;
+        if payload.len() > MAX_PAYLOAD_LEN {
+            return Err(ClientError::BadMessageContents.fail());
         }
 
         let now = userlib::sys_get_timer().now;

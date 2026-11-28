@@ -958,8 +958,17 @@ impl ServerImpl {
         }
         // Fan Fault is unconnected
 
+        // The flags above are acknowledged whatever our state, but they may
+        // be latched in separate passes: only act on them from states in
+        // which the resulting transition makes sense, so that (e.g.) a late
+        // NIC MAPO or reset can't replace `A0Thermtrip`.
         match action {
-            InternalAction::Reset => {
+            InternalAction::Reset
+                if matches!(
+                    self.state,
+                    PowerState::A0 | PowerState::A0PlusHP
+                ) =>
+            {
                 // host_sp_comms will be notified of this change and will
                 // call back into this task to reboot the system (going to
                 // A2 then back into A0)
@@ -971,8 +980,8 @@ impl ServerImpl {
                 });
                 self.set_state_internal(PowerState::A0Reset, now);
             }
-            InternalAction::NicMapo => {
-                // Presumably we are in A0+HP, so send us back to A0 so that the
+            InternalAction::NicMapo if self.state == PowerState::A0PlusHP => {
+                // We are in A0+HP, so send us back to A0 so that the
                 // thermal loop will stop trying to talk to the NIC, and hope
                 // the host resequences it.
                 ringbuf_entry!(Trace::SetState {
@@ -983,7 +992,12 @@ impl ServerImpl {
                 });
                 self.set_state_internal(PowerState::A0, now);
             }
-            InternalAction::ThermTrip => {
+            InternalAction::ThermTrip
+                if matches!(
+                    self.state,
+                    PowerState::A0 | PowerState::A0PlusHP | PowerState::A0Reset
+                ) =>
+            {
                 // This is a terminal state; we set our state to `A0Thermtrip`
                 // but do not expect any other task to take action right now
                 ringbuf_entry!(Trace::SetState {
@@ -1001,6 +1015,12 @@ impl ServerImpl {
             InternalAction::Smerr => {
                 // This is a terminal state (for now)
                 self.emergency_a2(StateChangeReason::SmerrAssert);
+            }
+            InternalAction::Reset
+            | InternalAction::NicMapo
+            | InternalAction::ThermTrip => {
+                // Not applicable in our current state; the flag has already
+                // been logged and acknowledged above.
             }
             InternalAction::None => {
                 // That's right, just do nothing.
@@ -1211,6 +1231,9 @@ impl NotificationHandler for ServerImpl {
         }
 
         if !bits.has_timer_fired(notifications::TIMER_MASK) {
+            // We may have been left with the IRQ still asserted or with a
+            // VRM still faulted; make sure the timer comes back for us.
+            self.poke_timer();
             return;
         }
         let state = self.log_state_registers();

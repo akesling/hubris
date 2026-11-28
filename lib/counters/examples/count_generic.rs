@@ -23,6 +23,22 @@ pub enum SaySomething<P, T> {
     Value(T),
 }
 
+/// Bounds on the type parameters, whether written inline or in a `where`
+/// clause, are carried over to the generated `Count` impl.
+#[derive(Count, Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Bounded<P: Copy, T>
+where
+    T: Copy,
+{
+    Hello(#[count(children)] P),
+    Goodbye(#[count(children)] T),
+}
+
+/// The type parameters of the generated counters struct are in the same order
+/// as those `#[count(children)]` type parameters are declared on the enum.
+const _: BoundedCounts<Person, Event<Person>> =
+    <Bounded<Person, Event<Person>> as Count>::NEW_COUNTERS;
+
 #[derive(Count, Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Person {
     Cliff,
