@@ -94,6 +94,7 @@ static STARTED: AtomicU32 = AtomicU32::new(0);
 unsafe extern "C" {
     fn doomgeneric_Create(argc: i32, argv: *mut *mut c_char);
     fn doomgeneric_Tick();
+    fn hubris_print_address(address: *const u8);
 }
 
 #[unsafe(export_name = "main")]
@@ -130,6 +131,12 @@ fn main() -> ! {
     static mut TEXT: [u8; 1280] = [0; 1280];
     let (argv, text) =
         unsafe { (&mut *(&raw mut ARGV), &mut *(&raw mut TEXT)) };
+    // The board's own address, for a lobby that matches boards to know
+    // which to tell its clients to -connect to: the link-local address
+    // the net task makes of its MAC, as the other boards see it.
+    let address = link_local(Net::from(NET.get_task_id()).get_mac_address().0);
+    unsafe { hubris_print_address(address.as_ptr()) };
+
     let more = TASK_CONFIG.map_or("", |config| config.args);
     let booted = nor_args();
     if !booted.is_empty() {
@@ -160,6 +167,20 @@ fn main() -> ! {
     loop {
         unsafe { doomgeneric_Tick() };
     }
+}
+
+/// The link-local address of a MAC, as the net task makes it
+/// (`link_local_iface_addr`): fe80::, then the MAC's EUI-64 -- its first
+/// three bytes with the universal/local bit flipped, FF FE, and its last
+/// three.
+fn link_local(mac: [u8; 6]) -> [u8; 16] {
+    let mut address = [0; 16];
+    address[..2].copy_from_slice(&[0xfe, 0x80]);
+    address[8..11].copy_from_slice(&mac[..3]);
+    address[8] ^= 0b10;
+    address[11..13].copy_from_slice(&[0xff, 0xfe]);
+    address[13..].copy_from_slice(&mac[3..]);
+    address
 }
 
 /// Where on the NOR a lobby leaves the game's arguments for its next

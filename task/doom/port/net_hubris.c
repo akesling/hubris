@@ -191,10 +191,9 @@ static boolean NET_Hubris_RecvPacket(net_addr_t **addr, net_packet_t **packet)
 
 // fe80::1:2:3:4, its longest run of zero groups as "::", in brackets
 // and with its port after when that is not the game's.
-static void NET_Hubris_AddrToString(net_addr_t *addr, char *buffer,
-                                    int buffer_len)
+static void FormatAddress(const uint8_t *ip, uint16_t port, char *buffer,
+                          int buffer_len)
 {
-    hubris_addr_t *entry = addr->handle;
     char text[56];
     int groups[8];
     int run_start = -1, run_length = 0;
@@ -202,7 +201,7 @@ static void NET_Hubris_AddrToString(net_addr_t *addr, char *buffer,
 
     for (i = 0; i < 8; ++i)
     {
-        groups[i] = entry->ip[2 * i] << 8 | entry->ip[2 * i + 1];
+        groups[i] = ip[2 * i] << 8 | ip[2 * i + 1];
     }
 
     for (i = 0; i < 8; )
@@ -221,7 +220,7 @@ static void NET_Hubris_AddrToString(net_addr_t *addr, char *buffer,
         i = j > i ? j : i + 1;
     }
 
-    if (entry->port != NET_HUBRIS_PORT)
+    if (port != NET_HUBRIS_PORT)
     {
         text[at++] = '[';
     }
@@ -246,12 +245,31 @@ static void NET_Hubris_AddrToString(net_addr_t *addr, char *buffer,
     }
     text[at] = '\0';
 
-    if (entry->port != NET_HUBRIS_PORT)
+    if (port != NET_HUBRIS_PORT)
     {
-        M_snprintf(text + at, sizeof(text) - at, "]:%i", entry->port);
+        M_snprintf(text + at, sizeof(text) - at, "]:%i", port);
     }
 
     M_StringCopy(buffer, text, buffer_len);
+}
+
+static void NET_Hubris_AddrToString(net_addr_t *addr, char *buffer,
+                                    int buffer_len)
+{
+    hubris_addr_t *entry = addr->handle;
+
+    FormatAddress(entry->ip, entry->port, buffer, buffer_len);
+}
+
+// The board's own address (sixteen bytes), as the other boards see it and
+// as -connect takes it, on its own line for a lobby to read: called by
+// the task (src/main.rs) at every boot, before the game starts.
+void hubris_print_address(const uint8_t *ip)
+{
+    char text[56];
+
+    FormatAddress(ip, NET_HUBRIS_PORT, text, sizeof(text));
+    printf("doom: address %s\n", text);
 }
 
 static int HexDigit(char c)
