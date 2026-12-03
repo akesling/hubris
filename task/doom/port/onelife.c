@@ -12,6 +12,10 @@
 //
 //	  doom: waiting       the net lobby entered (net_lobby.c)
 //	  doom: launched      the netgame started (d_loop.c)
+//	  doom: player N      this board's player, 1-based, just after
+//	  doom: frag K V      player K killed player V, 1-based; K is 0 for a
+//	                      death no player caused, V for a suicide
+//	                      (p_inter.c), on every board alike
 //	  doom: dead          the console player dead, its death seen out
 //	  doom: left          a client, dead, out of the netgame
 //	  doom: disconnected  a client that lost its server
@@ -46,6 +50,16 @@ boolean Hubris_OneLife(void)
 void Hubris_Marker(const char *marker)
 {
     printf("doom: %s\n", marker);
+}
+
+void Hubris_Player(int number)
+{
+    printf("doom: player %d\n", number);
+}
+
+void Hubris_Frag(int killer, int victim)
+{
+    printf("doom: frag %d %d\n", killer, victim);
 }
 
 void Hubris_Park(const char *marker)

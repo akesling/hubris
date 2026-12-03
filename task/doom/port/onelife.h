@@ -22,6 +22,12 @@ boolean Hubris_OneLife(void);
 // "doom: <marker>" on a line of its own.
 void Hubris_Marker(const char *marker);
 
+// "doom: player N": this board's console player, 1-based.
+void Hubris_Player(int number);
+
+// "doom: frag K V": player K (0 for none) killed player V, 1-based.
+void Hubris_Frag(int killer, int victim);
+
 // The marker, and then sleep for ever, the task alive.
 void Hubris_Park(const char *marker) __attribute__((noreturn));
 

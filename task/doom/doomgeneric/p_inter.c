@@ -27,6 +27,7 @@
 #include "deh_main.h"
 #include "deh_misc.h"
 #include "doomstat.h"
+#include "onelife.h"   // the port's markers
 
 #include "m_random.h"
 #include "i_system.h"
@@ -696,6 +697,12 @@ P_KillMobj
     
     if (target->player)
     {
+	// Who killed whom, on every board alike, as each runs the same
+	// game: the killer's player number, or 0 for no player, and the
+	// victim's, 1-based.
+	Hubris_Frag(source && source->player ? source->player - players + 1 : 0,
+		    target->player - players + 1);
+
 	// count environment kills against you
 	if (!source)	
 	    target->player->frags[target->player-players]++;

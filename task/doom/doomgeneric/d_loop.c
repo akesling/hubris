@@ -434,6 +434,11 @@ void D_StartNetGame(net_gamesettings_t *settings,
 
     localplayer = settings->consoleplayer;
 
+    if (net_client_connected)
+    {
+        Hubris_Player(localplayer + 1);
+    }
+
     for (i = 0; i < NET_MAXPLAYERS; ++i)
     {
         local_playeringame[i] = i < settings->num_players;
