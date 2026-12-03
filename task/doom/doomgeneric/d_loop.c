@@ -134,6 +134,16 @@ static int GetAdjustedTime(void)
     return (time_ms * TICRATE) / 1000;
 }
 
+// How many tics BuildNewTic may make ahead of the game: 8 by default
+// (build.rs), as Chocolate Doom's new sync has it, where vanilla's
+// classic sync had 5 (143 ms), which throttles a link whose round trip is
+// longer than that to 4 tics a round trip. -lookahead sets it, up to half
+// of BACKUPTICS, the windows of tics having to hold it and more.
+#ifndef HUBRIS_LOOKAHEAD
+#define HUBRIS_LOOKAHEAD 5
+#endif
+static int lookahead = HUBRIS_LOOKAHEAD;
+
 static boolean BuildNewTic(void)
 {
     int	gameticdiv;
@@ -163,14 +173,15 @@ static boolean BuildNewTic(void)
        if (!net_client_connected && maketic - gameticdiv > 2)
            return false;
 
-       // Never go more than ~200ms ahead
+       // Never go more than lookahead tics ahead (8, ~230 ms, in
+       // Chocolate Doom)
 
-       if (maketic - gameticdiv > 8)
+       if (maketic - gameticdiv > lookahead)
            return false;
     }
     else
     {
-       if (maketic - gameticdiv >= 5)
+       if (maketic - gameticdiv >= lookahead)
            return false;
     }
 
@@ -365,21 +376,27 @@ void D_StartNetGame(net_gamesettings_t *settings,
     //!
     // @category net
     //
-    // Use new network client sync code rather than the classic
-    // sync code. This is currently disabled by default because it
-    // has some bugs.
+    // Use original network client sync code rather than the improved
+    // sync code.
     //
-    if (M_CheckParm("-newsync") > 0)
-        settings->new_sync = 1;
-    else
-        settings->new_sync = 0;
+    settings->new_sync = !M_CheckParm("-oldsync");
 
-    // TODO: New sync code is not enabled by default because it's
-    // currently broken. 
-    //if (M_CheckParm("-oldsync") > 0)
-    //    settings->new_sync = 0;
-    //else
-    //    settings->new_sync = 1;
+    //!
+    // @category net
+    // @arg <n>
+    //
+    // Make at most n tics ahead of the game (HUBRIS_LOOKAHEAD, 8, by
+    // default; vanilla's was 5), for a link with a longer round trip.
+    //
+
+    i = M_CheckParmWithArgs("-lookahead", 1);
+
+    if (i > 0)
+        lookahead = atoi(myargv[i+1]);
+    if (lookahead < 1)
+        lookahead = 1;
+    if (lookahead > BACKUPTICS / 2)
+        lookahead = BACKUPTICS / 2;
 
     //!
     // @category net

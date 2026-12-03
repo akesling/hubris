@@ -87,19 +87,26 @@ fn main() {
         // that, no drones or three-screen monitors among them.
         "-DNET_MAXPLAYERS=4",
         "-DMAXNETNODES=4",
+        // How far ahead of the game a board may make its tics (d_loop.c's
+        // BuildNewTic): 8, 229 ms, Chocolate Doom's for its new sync,
+        // which is now the default (net_client.c's clock sync, backported,
+        // and -oldsync to opt out), and for the classic sync too, where
+        // vanilla's 5 let a board run only 4 tics a round trip. More lets
+        // a slow link keep up, at the cost of that much more input lag
+        // when one board -- the server, which does the most -- runs
+        // slower than the rest: they make tics up to it, and wait. 12
+        // measured no faster than 8 over 100 ms each way. -lookahead N
+        // sets it at run time.
+        "-DHUBRIS_LOOKAHEAD=8",
         // The tics kept, by the game (d_loop.c) and by the network's
-        // server and client, each a window of them. BuildNewTic makes at
-        // most 5 tics ahead of the game (8 with -newsync), and a client
-        // acknowledges the server's tics with the next of its own it
-        // sends, so a server's window need hold a client's newest tic 5
-        // to 8, and a tic or two of latency, past its oldest: 16 is that
-        // twice over, and what the game kept without a network. Chocolate
-        // Doom keeps 128, which here would be 70 KiB; vanilla kept 12. A
-        // tic past the window is dropped, and sent again when asked for:
-        // a stall, not a failure. (A client that cannot make tics
-        // acknowledges only every 200 ms, 7 tics, but then makes none to
-        // overrun the window with.)
-        "-DBACKUPTICS=16",
+        // server and client, each a window of them. A server's window
+        // must hold a client's newest tic the lookahead (8), the tics of a
+        // round trip (10 at 150 ms each way) and the tic or two of an
+        // acknowledgement past its oldest: 32 is that with room. Chocolate
+        // Doom keeps 128, which here would be 70 KiB; 32 costs 12 KiB more
+        // than 16 did. A tic past the window is dropped, and sent again
+        // when asked for: a stall, not a failure.
+        "-DBACKUPTICS=32",
         "-DHUBRIS_HEAP_SIZE=40960",
         // It is 1990s C, warnings and all.
         "-w",

@@ -69,15 +69,16 @@ const NOR_SIZE: usize = 16 << 20;
 /// it is what the RAM has left, which the build says when it is too much.
 /// It was 187 KiB before the network, whose statics -- the server's
 /// clients' send queues and the windows of tics, 13 KiB at BACKUPTICS 16
-/// -- and code's literal pools take 12 KiB of it, and the command line's
-/// room for the NOR's arguments 1 KiB more. DTCM is the game's
+/// -- and code's literal pools take 12 KiB of it, BACKUPTICS 32 (windows
+/// of tics that hold a slow link's round trip) 12 KiB more, and the command
+/// line's room for the NOR's arguments 1 KiB. DTCM is the game's
 /// whole, the kernel and the other tasks being in ITCM: 64 KiB more than
 /// the half it had, and in one piece, for the larger blocks -- a
 /// netgame's client ran out of the zone, 511 KiB, where its server did
 /// not, its view of the level needing a 32 KiB texture the server's had
 /// not drawn.
 const ZONE_IN_DTCM: usize = 0x2_0000;
-const ZONE_IN_AXI: usize = 174 * 1024;
+const ZONE_IN_AXI: usize = 162 * 1024;
 const ZONE_IN_SRAM12: usize = 0x4_0000;
 #[unsafe(link_section = ".zone_dtcm")]
 static mut ZONE_DTCM: MaybeUninit<[u8; ZONE_IN_DTCM]> = MaybeUninit::uninit();
