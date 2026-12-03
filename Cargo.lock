@@ -6299,6 +6299,7 @@ dependencies = [
  "drv-stm32xx-sys-api",
  "stm32h7",
  "task-config",
+ "task-net-api",
  "userlib",
 ]
 

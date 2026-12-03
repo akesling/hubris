@@ -2,15 +2,17 @@
 # its QUADSPI holding the WAD, which the kernel maps at boot (`qspi-nor`);
 # the keyboard is the ST-LINK's virtual COM port. See task/doom.
 #
-# The game takes nearly all of the H7's RAM: AXI SRAM to itself, SRAM1 and
-# 2 and 3, and half of DTCM (memory-doom.toml), where the kernel and the few
-# other tasks live. The display's frame is in SRAM4.
+# The game takes nearly all of the H7's RAM: AXI SRAM, all of DTCM and
+# SRAM1 and 2 (memory-doom.toml). The kernel and the few other tasks live
+# in ITCM, the net task in SRAM3 and the display's frame in SRAM4.
+# Netgames are over the Nucleo's Ethernet: app-doom-server.toml and
+# app-doom-client.toml.
 name = "doom-stm32h753-nucleo"
 target = "thumbv7em-none-eabihf"
 board = "nucleo-h753zi"
 chip = "../../chips/stm32h7"
 memory = "memory-doom.toml"
-default-ram = "dtcm"
+default-ram = "itcm"
 stacksize = 896
 
 [kernel]
@@ -54,6 +56,25 @@ start = true
 task-slots = ["sys"]
 notifications = ["timer"]
 
+# The network: the Nucleo's Ethernet, IPv6 link-local, for netgames, as
+# the bench app (app-h753.toml) has it. Its DMA rings and buffers, four
+# 1536-byte frames each way and their descriptors (12,416 bytes), are in
+# SRAM3's second half (memory-doom.toml); its RAM, 12 KiB with the
+# socket's buffers and the bench's 4,000-byte stack, in the first. Above
+# the game, as it must be to run at all beside a game that never waits.
+[tasks.net]
+name = "task-net"
+default-ram = "sram3"
+stacksize = 4000
+priority = 2
+features = ["h753"]
+sections = {eth_bulk = "sram3_mac"}
+uses = ["eth", "tim16"]
+start = true
+notifications = ["eth-irq", "mdio-timer-irq", "wake-timer"]
+interrupts = {"eth.irq" = "eth-irq", "tim16.irq" = "mdio-timer-irq"}
+task-slots = ["sys", "jefe"]
+
 [tasks.display]
 name = "drv-stm32h7-ltdc"
 features = ["h753"]
@@ -72,18 +93,41 @@ name = "task-doom"
 features = ["h753"]
 priority = 4
 default-ram = "axi_sram"
-max-sizes = {flash = 524288, ram = 524288, dtcm = 65536, sram12 = 262144, sram3 = 32768}
+max-sizes = {flash = 524288, ram = 524288, dtcm = 131072, sram12 = 262144}
 stacksize = 16384
 # Doom is recursive: its BSP walk, and sound finding its way through sectors.
 recursive = true
 start = true
-task-slots = ["sys", "display"]
+task-slots = ["sys", "display", "net"]
+# The net task's word that the socket has a datagram, which the game never
+# waits on: it asks the socket when it runs its network.
+notifications = ["socket"]
 uses = ["usart3"]
 extern-regions = ["qspi_flash"]
-sections = {zone_dtcm = "dtcm", zone_sram12 = "sram12", zone_sram3 = "sram3"}
+# The heap's pieces outside the game's own RAM, a region each of the seven
+# a task may have: with flash, its RAM, the NOR and USART3, six.
+sections = {zone_dtcm = "dtcm", zone_sram12 = "sram12"}
 
 [tasks.idle]
 name = "task-idle"
 priority = 5
 stacksize = 256
 start = true
+
+[config.net]
+
+# The game's socket, at Chocolate Doom's port. Its datagrams are small: a
+# tic's commands are tens of bytes, the waiting screen's data about 300 and
+# a resend of BACKUPTICS tics (16) at most about 700. In, the server hears
+# three clients' tics and acknowledgements, each a datagram a tic, and
+# reads them a few times a frame, NetUpdate being called in rendering: 8
+# datagrams, 4 KiB, hold two or three tics of them. Out, the game's sends
+# are taken at once by the net task, above it: 4 datagrams, 2 KiB, hold a
+# tic's worth to three clients, or one resend. What does not fit is lost,
+# and Chocolate Doom's own resends are for that.
+[config.net.sockets.doom]
+kind = "udp"
+owner = {name = "doom", notification = "socket"}
+port = 2342
+tx = { packets = 4, bytes = 2048 }
+rx = { packets = 8, bytes = 4096 }

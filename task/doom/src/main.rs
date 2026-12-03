@@ -18,9 +18,13 @@
 //! - The keyboard is on USART3, which a Nucleo wires to its ST-LINK's
 //!   virtual COM port: scan codes in, as port/doomgeneric_hubris.c reads
 //!   them. What the game prints goes out the same port.
-//! - The zone, Doom's heap, is what RAM is left, in four pieces: half of
+//! - The network is the net task's (`task-net`): one UDP socket, the app's
+//!   `doom`, over IPv6 link-local, which the game's network module
+//!   (port/net_hubris.c) sends and receives on through `hubris_net_send`
+//!   and `hubris_net_recv`, never waiting.
+//! - The zone, Doom's heap, is what RAM is left, in three pieces: all of
 //!   DTCM, what the task's own RAM in AXI SRAM has left after the game's
-//!   statics, all of SRAM1 and 2, and SRAM3 just after them.
+//!   statics, and all of SRAM1 and 2 (memory-doom.toml).
 
 #![no_std]
 #![no_main]
@@ -33,15 +37,22 @@ use drv_display_api::Display;
 use drv_stm32h7_usart::Usart;
 use drv_stm32xx_sys_api::{Alternate, Peripheral, Port, Sys};
 use stm32h7::stm32h753 as device;
+use task_net_api::{
+    Address, Ipv6Address, LargePayloadBehavior, Net, RecvError, SendError,
+    SocketName, UdpMetadata,
+};
 use userlib::{hl, sys_get_timer, task_slot};
 
 task_slot!(SYS, sys);
 task_slot!(DISPLAY, display);
+task_slot!(NET, net);
 
 task_config::optional_task_config! {
     /// More of the game's command line, after `-iwad doom1.wad`: `-warp
-    /// 1 7` to start in E1M7, say, or `-timedemo demo1` to time a demo. A
-    /// string, so quoted twice in the app's TOML: `'"-warp 1 7"'`.
+    /// 1 7` to start in E1M7, say, or `-timedemo demo1` to time a demo,
+    /// or a netgame's part, `-server ...` or `-autojoin` (as
+    /// app-doom-server.toml and app-doom-client.toml have it). A string,
+    /// so quoted twice in the app's TOML: `'"-warp 1 7"'`.
     args: &'static str,
 }
 
@@ -55,10 +66,17 @@ const NOR_SIZE: usize = 16 << 20;
 /// The zone's pieces, in address order. The one in the task's own RAM is
 /// in `.uninit`, which startup does not zero, as the zone needs no zeroing;
 /// it is what the RAM has left, which the build says when it is too much.
-const ZONE_IN_DTCM: usize = 0x1_0000;
-const ZONE_IN_AXI: usize = 187 * 1024;
+/// It was 187 KiB before the network, whose statics -- the server's
+/// clients' send queues and the windows of tics, 13 KiB at BACKUPTICS 16
+/// -- and code's literal pools take 12 KiB of it. DTCM is the game's
+/// whole, the kernel and the other tasks being in ITCM: 64 KiB more than
+/// the half it had, and in one piece, for the larger blocks -- a
+/// netgame's client ran out of the zone, 511 KiB, where its server did
+/// not, its view of the level needing a 32 KiB texture the server's had
+/// not drawn.
+const ZONE_IN_DTCM: usize = 0x2_0000;
+const ZONE_IN_AXI: usize = 175 * 1024;
 const ZONE_IN_SRAM12: usize = 0x4_0000;
-const ZONE_IN_SRAM3: usize = 0x8000;
 #[unsafe(link_section = ".zone_dtcm")]
 static mut ZONE_DTCM: MaybeUninit<[u8; ZONE_IN_DTCM]> = MaybeUninit::uninit();
 #[unsafe(link_section = ".uninit")]
@@ -66,8 +84,6 @@ static mut ZONE_AXI: MaybeUninit<[u8; ZONE_IN_AXI]> = MaybeUninit::uninit();
 #[unsafe(link_section = ".zone_sram12")]
 static mut ZONE_SRAM12: MaybeUninit<[u8; ZONE_IN_SRAM12]> =
     MaybeUninit::uninit();
-#[unsafe(link_section = ".zone_sram3")]
-static mut ZONE_SRAM3: MaybeUninit<[u8; ZONE_IN_SRAM3]> = MaybeUninit::uninit();
 
 /// When the task started, in the kernel's ticks: the game's time is from
 /// here.
@@ -105,7 +121,12 @@ fn main() -> ! {
     cr1.modify(|_, w| w.ue().set_bit());
 
     // The game's command line: the one WAD there is, and what the task's
-    // configuration adds, each made a C string in TEXT.
+    // configuration adds, each made a C string in TEXT. It is fixed when
+    // the image is built. One chosen at run time would be chained on here,
+    // after the configuration's, from wherever the board keeps it: a
+    // line typed on the console before the game starts, a text block on
+    // the NOR after the WAD's end (hubris_wad knows where that is), or a
+    // static Humility writes into while the task is held at start.
     static mut ARGV: [*const c_char; 16] = [core::ptr::null(); 16];
     static mut TEXT: [u8; 256] = [0; 256];
     let (argv, text) =
@@ -203,7 +224,6 @@ extern "C" fn hubris_zone(n: i32, size: *mut i32) -> *mut u8 {
         0 => ((&raw mut ZONE_DTCM).cast(), ZONE_IN_DTCM),
         1 => ((&raw mut ZONE_AXI).cast(), ZONE_IN_AXI),
         2 => ((&raw mut ZONE_SRAM12).cast(), ZONE_IN_SRAM12),
-        3 => ((&raw mut ZONE_SRAM3).cast(), ZONE_IN_SRAM3),
         _ => return core::ptr::null_mut(),
     };
     unsafe { *size = bytes as i32 };
@@ -232,4 +252,71 @@ fn put(usart: &device::usart1::RegisterBlock, byte: u8) {
 #[unsafe(no_mangle)]
 extern "C" fn hubris_exit(status: i32) -> ! {
     panic!("doom exited with status {status}");
+}
+
+//
+// The network, for port/net_hubris.c: the app's one UDP socket, `doom`.
+//
+
+/// Queues a datagram of `length` bytes to `address` (sixteen bytes, an
+/// IPv6 address) and `port`: 0 if it was queued, -1 if the queue was full
+/// and -2 if the net task restarted, either way lost, as UDP may lose it.
+#[unsafe(no_mangle)]
+extern "C" fn hubris_net_send(
+    address: *const u8,
+    port: u16,
+    data: *const u8,
+    length: usize,
+) -> i32 {
+    let address = unsafe { *address.cast::<[u8; 16]>() };
+    let data = unsafe { core::slice::from_raw_parts(data, length) };
+    let metadata = UdpMetadata {
+        addr: Address::Ipv6(Ipv6Address(address)),
+        port,
+        size: length as u32,
+    };
+    match Net::from(NET.get_task_id()).send_packet(
+        SocketName::doom,
+        metadata,
+        data,
+    ) {
+        Ok(()) => 0,
+        Err(SendError::QueueFull) => -1,
+        Err(SendError::ServerRestarted) => -2,
+    }
+}
+
+/// The next datagram the socket has, into `buffer`: its length, and its
+/// sender's address (sixteen bytes) and port; -1 if none is waiting. Never
+/// waits: the game asks again when it next runs its network. A datagram
+/// longer than `capacity` is thrown away.
+#[unsafe(no_mangle)]
+extern "C" fn hubris_net_recv(
+    address: *mut u8,
+    port: *mut u16,
+    buffer: *mut u8,
+    capacity: usize,
+) -> i32 {
+    let buffer = unsafe { core::slice::from_raw_parts_mut(buffer, capacity) };
+    let net = Net::from(NET.get_task_id());
+    // A restarted net task has lost what it held: ask the new one.
+    for _ in 0..2 {
+        match net.recv_packet(
+            SocketName::doom,
+            LargePayloadBehavior::Discard,
+            buffer,
+        ) {
+            Ok(metadata) => {
+                let Address::Ipv6(Ipv6Address(from)) = metadata.addr;
+                unsafe {
+                    *address.cast::<[u8; 16]>() = from;
+                    *port = metadata.port;
+                }
+                return metadata.size as i32;
+            }
+            Err(RecvError::QueueEmpty) => return -1,
+            Err(RecvError::ServerRestarted) => continue,
+        }
+    }
+    -1
 }

@@ -1,0 +1,13 @@
+# Doom (app-doom.toml) as a netgame's client: it joins the server on its
+# link (app-doom-server.toml), which decides the game.
+name = "doom-stm32h753-nucleo-client"
+inherit = "app-doom.toml"
+
+# The game's command line, after `-iwad doom1.wad`. `-autojoin` finds the
+# server by asking the link-local all-nodes group, ff02::1, for one, so the
+# image need not know the server's address, which is derived from its
+# board's MAC, and so from the chip's UID. Where it is known, `-connect`
+# names it instead: '"-connect fe80::...:...:...:..."', or with a port,
+# '"-connect [fe80::...]:2342"'.
+[tasks.doom.config]
+args = '"-autojoin"'

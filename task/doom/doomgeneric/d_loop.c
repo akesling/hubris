@@ -37,7 +37,7 @@
 #include "net_io.h"
 #include "net_query.h"
 #include "net_server.h"
-#include "net_sdl.h"
+#include "net_hubris.h"   // the port's UDP, for SDL_net's
 #include "net_loop.h"
 
 // The complete set of data for a particular tic.
@@ -307,7 +307,7 @@ void D_StartGameLoop(void)
     lasttime = GetAdjustedTime() / ticdup;
 }
 
-#if ORIGCODE
+#if ORIGCODE || defined(FEATURE_MULTIPLAYER)
 //
 // Block until the game start message is received from the server.
 //
@@ -340,7 +340,7 @@ static void BlockUntilStart(net_gamesettings_t *settings,
 void D_StartNetGame(net_gamesettings_t *settings,
                     netgame_startup_callback_t callback)
 {
-#if ORIGCODE
+#if ORIGCODE || defined(FEATURE_MULTIPLAYER)
     int i;
 
     offsetms = 0;
@@ -476,7 +476,7 @@ boolean D_InitNetGame(net_connect_data_t *connect_data)
     {
         NET_SV_Init();
         NET_SV_AddModule(&net_loop_server_module);
-        NET_SV_AddModule(&net_sdl_module);
+        NET_SV_AddModule(&net_hubris_module);
         NET_SV_RegisterWithMaster();
 
         net_loop_client_module.InitClient();
@@ -515,8 +515,8 @@ boolean D_InitNetGame(net_connect_data_t *connect_data)
 
         if (i > 0)
         {
-            net_sdl_module.InitClient();
-            addr = net_sdl_module.ResolveAddress(myargv[i+1]);
+            net_hubris_module.InitClient();
+            addr = net_hubris_module.ResolveAddress(myargv[i+1]);
 
             if (addr == NULL)
             {

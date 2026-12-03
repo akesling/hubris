@@ -1,0 +1,12 @@
+# Doom (app-doom.toml) as a netgame's server: it plays, as player 1, and
+# the other boards join it over Ethernet, UDP port 2342 on their IPv6
+# link-local addresses. A deathmatch in E1M7, launched once two players --
+# this board and one client (app-doom-client.toml) -- have joined.
+name = "doom-stm32h753-nucleo-server2"
+inherit = "app-doom.toml"
+
+# The game's command line, after `-iwad doom1.wad`. Fixed when the image is
+# built, as the game's whole command line is: see task/doom/src/main.rs
+# for where one read at run time would go.
+[tasks.doom.config]
+args = '"-server -deathmatch -nodes 2 -warp 1 7"'

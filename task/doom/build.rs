@@ -38,6 +38,11 @@ fn main() {
     }
     sources.sort();
     sources.push((here.join("port/doomgeneric_hubris.c"), &[]));
+    // The network's module, over the net task, for SDL_net's; and what
+    // the port has of the waiting screen and the server query, for
+    // net_gui.c's and net_query.c's.
+    sources.push((here.join("port/net_hubris.c"), &[]));
+    sources.push((here.join("port/net_lobby.c"), &[]));
     // The C library is what the compiler would otherwise turn its loops
     // into calls to.
     sources.push((here.join("port/libc/libc.c"), &["-fno-builtin"]));
@@ -75,9 +80,23 @@ fn main() {
         "-DDOOMGENERIC_SMALL_WIPE",
         "-DDOOMGENERIC_DRAW_ON_TIC",
         "-DDOOMGENERIC_MOUSE",
-        // The tics kept, for the network that is not here: BuildNewTic
-        // never makes more than 8 ahead, so 16 is room enough, and 18 KiB
-        // less than 128.
+        // The network's limits, Chocolate Doom's for any of its games,
+        // brought down to Doom's: four players, and no more nodes than
+        // that, no drones or three-screen monitors among them.
+        "-DNET_MAXPLAYERS=4",
+        "-DMAXNETNODES=4",
+        // The tics kept, by the game (d_loop.c) and by the network's
+        // server and client, each a window of them. BuildNewTic makes at
+        // most 5 tics ahead of the game (8 with -newsync), and a client
+        // acknowledges the server's tics with the next of its own it
+        // sends, so a server's window need hold a client's newest tic 5
+        // to 8, and a tic or two of latency, past its oldest: 16 is that
+        // twice over, and what the game kept without a network. Chocolate
+        // Doom keeps 128, which here would be 70 KiB; vanilla kept 12. A
+        // tic past the window is dropped, and sent again when asked for:
+        // a stall, not a failure. (A client that cannot make tics
+        // acknowledges only every 200 ms, 7 tics, but then makes none to
+        // overrun the window with.)
         "-DBACKUPTICS=16",
         "-DHUBRIS_HEAP_SIZE=40960",
         // It is 1990s C, warnings and all.
@@ -98,6 +117,7 @@ fn main() {
         format!("-isystem{}", here.join("port/libc/include").display()),
         format!("-isystem{}/include", resource.trim()),
         format!("-I{}", game.display()),
+        format!("-I{}", here.join("port").display()),
     ];
 
     // In parallel: there are eighty of them.

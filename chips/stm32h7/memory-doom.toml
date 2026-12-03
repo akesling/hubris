@@ -1,9 +1,9 @@
 # The H7's memories as a board playing Doom uses them (app/doom-stm32h753),
 # which needs nearly all of them for one task: the kernel and the small
-# tasks in DTCM, with some of the game's heap; the game in AXI SRAM, and
-# the rest of its heap in SRAM1 and 2 -- one region, so one MPU region --
-# and SRAM3; the display's frame in SRAM4; and the WAD in a NOR flash on the
-# QUADSPI, memory-mapped.
+# tasks in ITCM; the game in AXI SRAM, and its heap in all of DTCM and in
+# SRAM1 and 2 -- one region each, so one MPU region each; the net task in
+# SRAM3, its Ethernet buffers in the half the MAC's DMA uses; the display's
+# frame in SRAM4; and the WAD in a NOR flash on the QUADSPI, memory-mapped.
 
 # Flash sections are mapped into flash bank 1 (of 2).
 [[flash]]
@@ -12,6 +12,16 @@ size = 1048576
 read = true
 execute = true
 
+# ITCM, the CPU's own, as DTCM is, and as good for data, though no DMA
+# reaches it: the kernel's RAM and the small tasks'. Its first 16 KiB are
+# left out, so that a null pointer, in the kernel or a task, still faults.
+[[itcm]]
+address = 0x00004000
+size = 0xc000
+read = true
+write = true
+execute = false
+
 [[axi_sram]]
 address = 0x24000000
 size = 524288
@@ -19,6 +29,7 @@ read = true
 write = true
 execute = false
 
+# All of it the game's heap: one region of 128 KiB.
 [[dtcm]]
 address = 0x20000000
 size = 131072
@@ -34,13 +45,26 @@ read = true
 write = true
 execute = false
 
-# SRAM3, after them.
+# SRAM3, after them: its first half the net task's RAM; its second the net
+# task's Ethernet DMA rings and buffers (`eth_bulk`), which the MAC reaches
+# here (as it would SRAM1 and 2, but not the TCMs).
 [[sram3]]
 address = 0x30040000
-size = 0x8000
+size = 0x4000
 read = true
 write = true
 execute = false
+
+# Marked `dma`: non-cacheable, so the MAC and the CPU agree on it, and
+# never written by the kernel on a task's behalf -- which is why the net
+# task's own RAM, where the kernel delivers its messages, is not here.
+[[sram3_mac]]
+address = 0x30044000
+size = 0x4000
+read = true
+write = true
+execute = false
+dma = true
 
 # The display's frame, which the LTDC reads (it cannot reach the TCMs).
 # Not marked `dma`, though the LTDC is a bus master: it only reads, so the
