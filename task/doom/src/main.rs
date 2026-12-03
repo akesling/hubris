@@ -52,7 +52,8 @@ task_config::optional_task_config! {
     /// 1 7` to start in E1M7, say, or `-timedemo demo1` to time a demo,
     /// or a netgame's part, `-server ...` or `-autojoin` (as
     /// app-doom-server.toml and app-doom-client.toml have it). A string,
-    /// so quoted twice in the app's TOML: `'"-warp 1 7"'`.
+    /// so quoted twice in the app's TOML: `'"-warp 1 7"'`. The NOR's
+    /// arguments block, if there is one, adds more after these.
     args: &'static str,
 }
 
@@ -68,14 +69,15 @@ const NOR_SIZE: usize = 16 << 20;
 /// it is what the RAM has left, which the build says when it is too much.
 /// It was 187 KiB before the network, whose statics -- the server's
 /// clients' send queues and the windows of tics, 13 KiB at BACKUPTICS 16
-/// -- and code's literal pools take 12 KiB of it. DTCM is the game's
+/// -- and code's literal pools take 12 KiB of it, and the command line's
+/// room for the NOR's arguments 1 KiB more. DTCM is the game's
 /// whole, the kernel and the other tasks being in ITCM: 64 KiB more than
 /// the half it had, and in one piece, for the larger blocks -- a
 /// netgame's client ran out of the zone, 511 KiB, where its server did
 /// not, its view of the level needing a 32 KiB texture the server's had
 /// not drawn.
 const ZONE_IN_DTCM: usize = 0x2_0000;
-const ZONE_IN_AXI: usize = 175 * 1024;
+const ZONE_IN_AXI: usize = 174 * 1024;
 const ZONE_IN_SRAM12: usize = 0x4_0000;
 #[unsafe(link_section = ".zone_dtcm")]
 static mut ZONE_DTCM: MaybeUninit<[u8; ZONE_IN_DTCM]> = MaybeUninit::uninit();
@@ -120,23 +122,28 @@ fn main() -> ! {
     cr1.modify(|_, w| w.fifoen().set_bit());
     cr1.modify(|_, w| w.ue().set_bit());
 
-    // The game's command line: the one WAD there is, and what the task's
-    // configuration adds, each made a C string in TEXT. It is fixed when
-    // the image is built. One chosen at run time would be chained on here,
-    // after the configuration's, from wherever the board keeps it: a
-    // line typed on the console before the game starts, a text block on
-    // the NOR after the WAD's end (hubris_wad knows where that is), or a
-    // static Humility writes into while the task is held at start.
-    static mut ARGV: [*const c_char; 16] = [core::ptr::null(); 16];
-    static mut TEXT: [u8; 256] = [0; 256];
+    // The game's command line: the one WAD there is, what the task's
+    // configuration adds when the image is built, and what the NOR's
+    // arguments block adds when the board boots (nor_args), each made a C
+    // string in TEXT: room for the block's 1023 characters and the rest.
+    static mut ARGV: [*const c_char; 48] = [core::ptr::null(); 48];
+    static mut TEXT: [u8; 1280] = [0; 1280];
     let (argv, text) =
         unsafe { (&mut *(&raw mut ARGV), &mut *(&raw mut TEXT)) };
     let more = TASK_CONFIG.map_or("", |config| config.args);
+    let booted = nor_args();
+    if !booted.is_empty() {
+        let line = b"NOR args: ";
+        hubris_console(line.as_ptr(), line.len());
+        hubris_console(booted.as_ptr(), booted.len());
+        hubris_console(b"\n".as_ptr(), 1);
+    }
     let mut argc = 0;
     let mut at = 0;
     for arg in ["doom", "-iwad", "doom1.wad"]
         .into_iter()
         .chain(more.split_whitespace())
+        .chain(booted.split_whitespace())
     {
         let bytes = arg.as_bytes();
         if argc + 1 >= argv.len() || at + bytes.len() + 1 > text.len() {
@@ -152,6 +159,33 @@ fn main() -> ! {
     }
     loop {
         unsafe { doomgeneric_Tick() };
+    }
+}
+
+/// Where on the NOR a lobby leaves the game's arguments for its next
+/// boot: 15 MiB in, past any WAD there is room for (the shareware WAD is 4
+/// MiB). The magic, and then ASCII text, NUL-terminated, 1024 bytes at
+/// most with the NUL; erased, 0xff, when there is none.
+const ARGS_BLOCK: usize = NOR + 0x00F0_0000;
+const ARGS_MAGIC: &[u8; 8] = b"ZQARGS1\0";
+const ARGS_MAX: usize = 1024;
+
+/// The arguments the NOR has for this boot, or nothing when its block is
+/// not there or is not text ending within ARGS_MAX.
+fn nor_args() -> &'static str {
+    let block = unsafe {
+        core::slice::from_raw_parts(ARGS_BLOCK as *const u8, 8 + ARGS_MAX)
+    };
+    if &block[..8] != ARGS_MAGIC {
+        return "";
+    }
+    let text = &block[8..];
+    let Some(end) = text.iter().position(|&b| b == 0) else {
+        return "";
+    };
+    match core::str::from_utf8(&text[..end]) {
+        Ok(args) if args.is_ascii() => args,
+        _ => "",
     }
 }
 

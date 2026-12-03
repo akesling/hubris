@@ -27,6 +27,7 @@
 #include "p_local.h"
 
 #include "doomstat.h"
+#include "onelife.h"   // the port's -onelife
 
 
 
@@ -216,6 +217,15 @@ void P_DeathThink (player_t* player)
     else if (player->damagecount)
 	player->damagecount--;
 	
+
+    // Under -onelife no one is reborn, and the console player's death
+    // is the end of its game.
+    if (Hubris_OneLife())
+    {
+	if (player == &players[consoleplayer])
+	    Hubris_OneLifeDeathTic();
+	return;
+    }
 
     if (player->cmd.buttons & BT_USE)
 	player->playerstate = PST_REBORN;

@@ -39,6 +39,7 @@
 #include "net_server.h"
 #include "net_hubris.h"   // the port's UDP, for SDL_net's
 #include "net_loop.h"
+#include "onelife.h"     // the port's markers
 
 // The complete set of data for a particular tic.
 
@@ -249,6 +250,10 @@ void NetUpdate (void)
     }
 }
 
+// Whether D_QuitNetGame is leaving the game, which ends in the
+// disconnection it asked for.
+static boolean quitting_netgame = false;
+
 static void D_Disconnected(void)
 {
     // In drone mode, the game cannot continue once disconnected.
@@ -261,6 +266,13 @@ static void D_Disconnected(void)
     // disconnected from server
 
     printf("Disconnected from server.\n");
+
+    // Lost, not left: a client that has lost its server stops there,
+    // for a lobby to give it another game.
+    if (!quitting_netgame)
+    {
+        Hubris_Park("disconnected");
+    }
 }
 
 //
@@ -406,6 +418,7 @@ void D_StartNetGame(net_gamesettings_t *settings,
 
         NET_CL_StartGame(settings);
         BlockUntilStart(settings, callback);
+        Hubris_Marker("launched");
 
         // Read the game settings that were received.
 
@@ -560,6 +573,7 @@ boolean D_InitNetGame(net_connect_data_t *connect_data)
 void D_QuitNetGame (void)
 {
 #ifdef FEATURE_MULTIPLAYER
+    quitting_netgame = true;
     NET_SV_Shutdown();
     NET_CL_Disconnect();
 #endif

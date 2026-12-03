@@ -43,6 +43,8 @@ fn main() {
     // net_gui.c's and net_query.c's.
     sources.push((here.join("port/net_hubris.c"), &[]));
     sources.push((here.join("port/net_lobby.c"), &[]));
+    // -onelife, and the markers a lobby reads off the console.
+    sources.push((here.join("port/onelife.c"), &[]));
     // The C library is what the compiler would otherwise turn its loops
     // into calls to.
     sources.push((here.join("port/libc/libc.c"), &["-fno-builtin"]));

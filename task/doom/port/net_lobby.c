@@ -12,7 +12,9 @@
 //	net_dedicated.c, which are not built:
 //
 //	- The waiting screen, as lines on the console: who has joined, and
-//	  the game launched by its controller when -nodes have.
+//	  the game launched by its controller when -nodes have; "doom:
+//	  waiting" as it opens, and "doom: disconnected" if the server goes
+//	  (onelife.c).
 //	- -autojoin: a query for servers to the link-local all-nodes group,
 //	  and the first to answer joined.
 //	- No master server: a server is never registered with one, and
@@ -34,6 +36,7 @@
 #include "net_packet.h"
 #include "net_query.h"
 #include "net_server.h"
+#include "onelife.h"
 
 //
 // The waiting screen (net_gui.c), as text.
@@ -78,6 +81,7 @@ void NET_WaitForLaunch(void)
         expected_nodes = atoi(myargv[i + 1]);
     }
 
+    Hubris_Marker("waiting");
     printf("NET_WaitForLaunch: waiting for the game to start%s.\n",
            expected_nodes > 0 ? "" : " (no -nodes: the controller "
                                      "will wait for ever)");
@@ -109,9 +113,11 @@ void NET_WaitForLaunch(void)
         NET_CL_Run();
         NET_SV_Run();
 
+        // Lost, as a client loses its server in the game (d_loop.c).
         if (!net_client_connected)
         {
-            I_Error("Lost connection to server");
+            printf("NET_WaitForLaunch: lost connection to server\n");
+            Hubris_Park("disconnected");
         }
 
         I_Sleep(100);

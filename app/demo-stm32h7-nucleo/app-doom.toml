@@ -6,7 +6,9 @@
 # SRAM1 and 2 (memory-doom.toml). The kernel and the few other tasks live
 # in ITCM, the net task in SRAM3 and the display's frame in SRAM4.
 # Netgames are over the Nucleo's Ethernet: app-doom-server.toml and
-# app-doom-client.toml.
+# app-doom-client.toml fix a game's arguments when they are built; this
+# image takes them, when a lobby has left them, from the NOR at boot
+# (`ZQARGS1`, 15 MiB in: see task/doom/src/main.rs).
 name = "doom-stm32h753-nucleo"
 target = "thumbv7em-none-eabihf"
 board = "nucleo-h753zi"
